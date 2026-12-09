@@ -50,6 +50,13 @@
       "when": 1795718845541,
       "tag": "0006_classy_fat_cobra",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795718846541,
+      "tag": "0008_skinny_red_ghost",
+      "breakpoints": true
     }
   ]
 }
