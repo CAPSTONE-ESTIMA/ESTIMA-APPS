@@ -3,9 +3,13 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";
 import { getDb } from "@/server/db";
-import { account, projectMembers, user } from "@/server/db/schema";
+import { account, projectMembers, session, user } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
-import type { CreateUserInput, ProjectRole } from "@/features/administration/schema";
+import type {
+  CreateUserInput,
+  ProjectRole,
+  UpdateUserInput,
+} from "@/features/administration/schema";
 
 export async function listAllUsersRecord() {
   return getDb()
@@ -14,6 +18,7 @@ export async function listAllUsersRecord() {
       name: user.name,
       email: user.email,
       systemRole: user.systemRole,
+      isActive: user.isActive,
       createdAt: user.createdAt,
     })
     .from(user)
@@ -47,6 +52,7 @@ export async function createUserWithCredentialRecord(actorId: string, input: Cre
         email: input.email.trim().toLowerCase(),
         emailVerified: false,
         systemRole: input.systemRole,
+        isActive: true,
       })
       .returning();
 
@@ -68,10 +74,100 @@ export async function createUserWithCredentialRecord(actorId: string, input: Cre
         name: created.name,
         email: created.email,
         systemRole: created.systemRole,
+        isActive: created.isActive,
       },
     });
 
     return created;
+  });
+}
+
+export async function updateStaffUserRecord(actorId: string, input: UpdateUserInput) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        systemRole: user.systemRole,
+      })
+      .from(user)
+      .where(eq(user.id, input.userId))
+      .limit(1);
+
+    if (!existing) throw new Error("Akun pengguna tidak ditemukan.");
+
+    const [updated] = await tx
+      .update(user)
+      .set({
+        name: input.name.trim(),
+        systemRole: input.systemRole,
+        updatedAt: new Date(),
+      })
+      .where(eq(user.id, input.userId))
+      .returning();
+
+    await writeAuditEvent(tx, {
+      actorId,
+      action: "user.updated",
+      entityType: "user",
+      entityId: updated.id,
+      before: {
+        name: existing.name,
+        systemRole: existing.systemRole,
+      },
+      after: {
+        name: updated.name,
+        systemRole: updated.systemRole,
+      },
+    });
+
+    return updated;
+  });
+}
+
+export async function setStaffUserActiveRecord(
+  actorId: string,
+  userId: string,
+  isActive: boolean
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        isActive: user.isActive,
+      })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1);
+
+    if (!existing) throw new Error("Akun pengguna tidak ditemukan.");
+
+    const [updated] = await tx
+      .update(user)
+      .set({ isActive, updatedAt: new Date() })
+      .where(eq(user.id, userId))
+      .returning();
+
+    if (!isActive) {
+      await tx.delete(session).where(eq(session.userId, userId));
+    }
+
+    await writeAuditEvent(tx, {
+      actorId,
+      action: isActive ? "user.activated" : "user.deactivated",
+      entityType: "user",
+      entityId: updated.id,
+      summary: isActive
+        ? `Mengaktifkan kembali akun ${existing.name} (${existing.email})`
+        : `Menonaktifkan akun ${existing.name} (${existing.email}) & mengakhiri sesi aktif`,
+      before: { isActive: existing.isActive },
+      after: { isActive: updated.isActive },
+    });
+
+    return updated;
   });
 }
 
@@ -82,6 +178,16 @@ export async function upsertProjectMemberRecord(
   role: ProjectRole
 ) {
   return getDb().transaction(async (tx) => {
+    const [targetUser] = await tx
+      .select({ isActive: user.isActive })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1);
+
+    if (!targetUser || !targetUser.isActive) {
+      throw new Error("Akun calon anggota tidak aktif atau tidak ditemukan (UC-03 E-2).");
+    }
+
     const [existing] = await tx
       .select({ role: projectMembers.role })
       .from(projectMembers)

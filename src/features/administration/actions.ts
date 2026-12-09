@@ -6,8 +6,15 @@ import {
   assignProjectMember,
   createStaffUser,
   removeProjectMember,
+  toggleStaffUserStatus,
+  updateStaffUser,
 } from "@/server/services/admin.service";
-import type { AssignMemberInput, CreateUserInput } from "./schema";
+import type {
+  AssignMemberInput,
+  CreateUserInput,
+  ToggleUserStatusInput,
+  UpdateUserInput,
+} from "./schema";
 
 export type AdminActionResult = { ok: true } | { ok: false; error: string };
 
@@ -28,6 +35,28 @@ function formatError(err: unknown): string {
 export async function createStaffUserAction(input: CreateUserInput): Promise<AdminActionResult> {
   try {
     await createStaffUser(input);
+    revalidatePath("/administration");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function updateStaffUserAction(input: UpdateUserInput): Promise<AdminActionResult> {
+  try {
+    await updateStaffUser(input);
+    revalidatePath("/administration");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function toggleStaffUserStatusAction(
+  input: ToggleUserStatusInput
+): Promise<AdminActionResult> {
+  try {
+    await toggleStaffUserStatus(input);
     revalidatePath("/administration");
     return { ok: true };
   } catch (err) {
