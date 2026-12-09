@@ -3,14 +3,32 @@ import { z } from "zod";
 export const systemRoleValues = ["admin", "member"] as const;
 export type SystemRole = (typeof systemRoleValues)[number];
 
+/**
+ * 7 baseline RACI roles from Proposal Tabel 3.1 & 4.2 (Admin is systemRole, plus 6 project roles)
+ * along with legacy `planner` and `viewer` for backward compatibility.
+ */
 export const projectRoleValues = [
+  "management",
   "manager",
-  "planner",
+  "project_control",
   "supervisor",
   "inspector",
+  "warehouse",
+  "planner",
   "viewer",
 ] as const;
 export type ProjectRole = (typeof projectRoleValues)[number];
+
+export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
+  management: "Management (MGT)",
+  manager: "Project Manager (PM)",
+  project_control: "Project Control (PC)",
+  supervisor: "Supervisor (SPV)",
+  inspector: "Inspector QA/QC (INS)",
+  warehouse: "Warehouse (WH)",
+  planner: "Planner (Legacy PC)",
+  viewer: "Viewer (Read-Only)",
+};
 
 export const createUserSchema = z.object({
   name: z.string().trim().min(2, "Nama minimal 2 karakter.").max(120),

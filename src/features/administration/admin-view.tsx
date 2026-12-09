@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import type { ProjectSummary } from "@/features/project/schema";
 import {
   createUserSchema,
+  PROJECT_ROLE_LABELS,
   projectRoleValues,
   systemRoleValues,
   type AdminUserItem,
@@ -448,7 +449,7 @@ export function AdminView({
                     >
                       {projectRoleValues.map((r) => (
                         <option key={r} value={r}>
-                          {r}
+                          {PROJECT_ROLE_LABELS[r]}
                         </option>
                       ))}
                     </select>
@@ -501,13 +502,13 @@ export function AdminView({
                               >
                                 {projectRoleValues.map((r) => (
                                   <option key={r} value={r}>
-                                    {r}
+                                    {PROJECT_ROLE_LABELS[r]}
                                   </option>
                                 ))}
                               </select>
                             ) : (
-                              <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium capitalize">
-                                {m.role}
+                              <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium">
+                                {PROJECT_ROLE_LABELS[m.role] ?? m.role}
                               </span>
                             )}
                           </td>
