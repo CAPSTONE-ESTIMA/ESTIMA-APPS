@@ -42,6 +42,21 @@ export const createUserSchema = z.object({
 
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 
+export const updateUserSchema = z.object({
+  userId: z.string().min(1),
+  name: z.string().trim().min(2, "Nama minimal 2 karakter.").max(120),
+  systemRole: z.enum(systemRoleValues),
+});
+
+export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+
+export const toggleUserStatusSchema = z.object({
+  userId: z.string().min(1),
+  isActive: z.boolean(),
+});
+
+export type ToggleUserStatusInput = z.infer<typeof toggleUserStatusSchema>;
+
 export const assignMemberSchema = z.object({
   projectId: z.string().min(1),
   userId: z.string().min(1, "Pilih user terlebih dahulu."),
@@ -55,6 +70,7 @@ export interface AdminUserItem {
   name: string;
   email: string;
   systemRole: SystemRole;
+  isActive: boolean;
   createdAt: string;
 }
 

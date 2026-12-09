@@ -15,6 +15,11 @@ import {
   Lock,
   Eye,
   Download,
+  Pencil,
+  UserCheck,
+  UserX,
+  Check,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -29,11 +34,14 @@ import {
   type CreateUserInput,
   type ProjectMemberItem,
   type ProjectRole,
+  type SystemRole,
 } from "./schema";
 import {
   assignProjectMemberAction,
   createStaffUserAction,
   removeProjectMemberAction,
+  toggleStaffUserStatusAction,
+  updateStaffUserAction,
 } from "./actions";
 import { AuditDetailModal } from "./audit-detail-modal";
 
@@ -63,6 +71,9 @@ export function AdminView({
   const [auditSearch, setAuditSearch] = useState("");
   const [auditEntityFilter, setAuditEntityFilter] = useState<string>("all");
   const [selectedAuditLog, setSelectedAuditLog] = useState<AuditLogItem | null>(null);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editUserName, setEditUserName] = useState("");
+  const [editUserRole, setEditUserRole] = useState<SystemRole>("member");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -152,6 +163,54 @@ export function AdminView({
       text: `Akun ${values.email} berhasil dibuat dan dapat langsung login di /login.`,
     });
     router.refresh();
+  }
+
+  function startEditUser(u: AdminUserItem) {
+    setEditingUserId(u.id);
+    setEditUserName(u.name);
+    setEditUserRole(u.systemRole);
+    setFeedback(null);
+  }
+
+  function handleSaveUserEdit(userId: string) {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await updateStaffUserAction({
+        userId,
+        name: editUserName,
+        systemRole: editUserRole,
+      });
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.error });
+        return;
+      }
+      setEditingUserId(null);
+      setFeedback({ type: "success", text: "Data akun staff berhasil diperbarui & dicatat di Audit Trail." });
+      router.refresh();
+    });
+  }
+
+  function handleToggleUserActive(u: AdminUserItem) {
+    const nextActive = !u.isActive;
+    const msg = nextActive
+      ? `Aktifkan kembali akun ${u.name} (${u.email})?`
+      : `Nonaktifkan akun ${u.name} (${u.email})? Pengguna tidak dapat login hingga diaktifkan kembali.`;
+    if (!window.confirm(msg)) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await toggleStaffUserStatusAction({ userId: u.id, isActive: nextActive });
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.error });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        text: nextActive
+          ? `Akun ${u.name} berhasil diaktifkan kembali.`
+          : `Akun ${u.name} dinonaktifkan & sesi aktifnya diakhiri.`,
+      });
+      router.refresh();
+    });
   }
 
   function handleAssignMember(e: React.FormEvent) {
@@ -371,31 +430,148 @@ export function AdminView({
                       <th className="px-4 py-2.5">Nama</th>
                       <th className="px-4 py-2.5">Email</th>
                       <th className="px-4 py-2.5">System Role</th>
-                      <th className="px-4 py-2.5">Dibuat</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {users.map((u) => (
-                      <tr key={u.id} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-3 font-medium text-foreground">{u.name}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-slate-600">{u.email}</td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={cn(
-                              "inline-flex rounded border px-2 py-0.5 text-xs font-medium capitalize",
-                              u.systemRole === "admin"
-                                ? "border-indigo-200 bg-indigo-50 text-indigo-700"
-                                : "border-slate-200 bg-slate-100 text-slate-700"
+                    {users.map((u) => {
+                      const isEditing = editingUserId === u.id;
+                      return (
+                        <tr key={u.id} className="hover:bg-slate-50/80">
+                          <td className="px-4 py-3 font-medium text-foreground">
+                            {isEditing ? (
+                              <input
+                                value={editUserName}
+                                onChange={(e) => setEditUserName(e.target.value)}
+                                className="h-8 w-full min-w-[140px] rounded border border-blue-400 bg-white px-2 text-xs focus:outline-none"
+                              />
+                            ) : (
+                              <>
+                                {u.name}
+                                {u.id === currentUserId && (
+                                  <span className="ml-1.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                                    Anda
+                                  </span>
+                                )}
+                              </>
                             )}
-                          >
-                            {u.systemRole}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                          {u.createdAt.slice(0, 10)}
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-slate-600">{u.email}</td>
+                          <td className="px-4 py-3">
+                            {isEditing ? (
+                              <select
+                                value={editUserRole}
+                                disabled={u.id === currentUserId}
+                                onChange={(e) => setEditUserRole(e.target.value as SystemRole)}
+                                className="h-8 rounded border border-blue-400 bg-white px-2 text-xs capitalize"
+                              >
+                                {systemRoleValues.map((r) => (
+                                  <option key={r} value={r}>
+                                    {r}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span
+                                className={cn(
+                                  "inline-flex rounded border px-2 py-0.5 text-xs font-medium capitalize",
+                                  u.systemRole === "admin"
+                                    ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                                    : "border-slate-200 bg-slate-100 text-slate-700"
+                                )}
+                              >
+                                {u.systemRole}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={cn(
+                                "inline-flex rounded border px-2 py-0.5 text-[11px] font-medium",
+                                u.isActive
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : "border-red-200 bg-red-50 text-red-700"
+                              )}
+                            >
+                              {u.isActive ? "Aktif" : "Nonaktif"}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            {isSystemAdmin && (
+                              <div className="inline-flex items-center gap-1.5">
+                                {isEditing ? (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      disabled={isPending}
+                                      onClick={() => handleSaveUserEdit(u.id)}
+                                      className="h-7 px-2"
+                                      aria-label="Simpan perubahan user"
+                                    >
+                                      <Check className="size-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => setEditingUserId(null)}
+                                      className="h-7 px-2"
+                                      aria-label="Batal edit user"
+                                    >
+                                      <X className="size-3.5" />
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={isPending}
+                                      onClick={() => startEditUser(u)}
+                                      className="h-7 px-2 text-xs"
+                                      title="Ubah nama / system role"
+                                    >
+                                      <Pencil className="size-3" />
+                                      Edit
+                                    </Button>
+                                    {u.id !== currentUserId && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={isPending}
+                                        onClick={() => handleToggleUserActive(u)}
+                                        className={cn(
+                                          "h-7 px-2 text-xs",
+                                          u.isActive
+                                            ? "border-red-200 text-red-700 hover:bg-red-50"
+                                            : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                                        )}
+                                      >
+                                        {u.isActive ? (
+                                          <>
+                                            <UserX className="size-3" />
+                                            Nonaktifkan
+                                          </>
+                                        ) : (
+                                          <>
+                                            <UserCheck className="size-3" />
+                                            Aktifkan
+                                          </>
+                                        )}
+                                      </Button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -428,12 +604,14 @@ export function AdminView({
                       onChange={(e) => setSelectedUserId(e.target.value)}
                       className="h-9 w-full rounded-md border border-slate-300 bg-slate-50 px-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                     >
-                      <option value="">-- Pilih user terdaftar --</option>
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name} ({u.email})
-                        </option>
-                      ))}
+                      <option value="">-- Pilih user aktif terdaftar --</option>
+                      {users
+                        .filter((u) => u.isActive)
+                        .map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name} ({u.email})
+                          </option>
+                        ))}
                     </select>
                   </div>
 

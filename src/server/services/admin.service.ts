@@ -5,17 +5,23 @@ import {
   listAllUsersRecord,
   listProjectMembersRecord,
   removeProjectMemberRecord,
+  setStaffUserActiveRecord,
+  updateStaffUserRecord,
   upsertProjectMemberRecord,
 } from "@/server/repositories/admin.repository";
 import { listAuditTrail } from "@/server/services/audit.service";
 import {
   assignMemberSchema,
   createUserSchema,
+  toggleUserStatusSchema,
+  updateUserSchema,
   type AdminUserItem,
   type AssignMemberInput,
   type AuditLogItem,
   type CreateUserInput,
   type ProjectMemberItem,
+  type ToggleUserStatusInput,
+  type UpdateUserInput,
 } from "@/features/administration/schema";
 
 async function requireSystemAdmin() {
@@ -66,6 +72,24 @@ export async function createStaffUser(rawInput: CreateUserInput) {
   const session = await requireSystemAdmin();
   const parsed = createUserSchema.parse(rawInput);
   return createUserWithCredentialRecord(session.user.id, parsed);
+}
+
+export async function updateStaffUser(rawInput: UpdateUserInput) {
+  const session = await requireSystemAdmin();
+  const parsed = updateUserSchema.parse(rawInput);
+  if (parsed.userId === session.user.id && parsed.systemRole !== "admin") {
+    throw new Error("Administrator tidak dapat menurunkan role sistem diri sendiri (UC-02 E-4).");
+  }
+  return updateStaffUserRecord(session.user.id, parsed);
+}
+
+export async function toggleStaffUserStatus(rawInput: ToggleUserStatusInput) {
+  const session = await requireSystemAdmin();
+  const parsed = toggleUserStatusSchema.parse(rawInput);
+  if (parsed.userId === session.user.id && !parsed.isActive) {
+    throw new Error("Administrator tidak dapat menonaktifkan akun diri sendiri (UC-02 E-4).");
+  }
+  return setStaffUserActiveRecord(session.user.id, parsed.userId, parsed.isActive);
 }
 
 export async function assignProjectMember(rawInput: AssignMemberInput) {
