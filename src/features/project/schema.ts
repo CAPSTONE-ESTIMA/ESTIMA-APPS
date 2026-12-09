@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ProjectRole } from "@/features/administration/schema";
 
 export const projectStatusValues = ["draft", "active", "completed", "archived"] as const;
 export type ProjectStatus = (typeof projectStatusValues)[number];
@@ -112,7 +113,7 @@ export interface ProjectSummary {
   startDate: string | null;
   endDate: string | null;
   status: ProjectStatus;
-  role: "manager" | "planner" | "supervisor" | "inspector" | "viewer";
+  role: ProjectRole;
   createdAt: string;
 }
 
@@ -120,7 +121,7 @@ export interface ProjectDetailMember {
   userId: string;
   userName: string;
   userEmail: string;
-  role: "manager" | "planner" | "supervisor" | "inspector" | "viewer";
+  role: ProjectRole;
 }
 
 export interface ProjectDetail extends ProjectSummary {
