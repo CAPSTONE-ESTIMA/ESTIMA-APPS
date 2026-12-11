@@ -110,7 +110,13 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
     );
   }
 
-  const canWrite = activeProject.role !== "viewer";
+  const canWrite = [
+    "manager",
+    "project_control",
+    "planner",
+    "supervisor",
+    "inspector",
+  ].includes(activeProject.role);
   const canDelete = activeProject.role === "manager";
 
   function handleInlineStatus(item: PunchItemRecord, nextStatus: PunchStatus) {

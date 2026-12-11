@@ -25,6 +25,7 @@ import { ProjectFormModal } from "./project-form-modal";
 interface ProjectsViewProps {
   projects: ProjectSummary[];
   activeProjectId: string | null;
+  canCreateProject: boolean;
 }
 
 const STATUS_META: Record<ProjectStatus, { label: string; badgeClass: string }> = {
@@ -54,7 +55,11 @@ const FILTER_OPTIONS: { value: "all" | ProjectStatus; label: string }[] = [
   { value: "archived", label: "Archived" },
 ];
 
-export function ProjectsView({ projects, activeProjectId }: ProjectsViewProps) {
+export function ProjectsView({
+  projects,
+  activeProjectId,
+  canCreateProject,
+}: ProjectsViewProps) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | ProjectStatus>("all");
@@ -140,10 +145,12 @@ export function ProjectsView({ projects, activeProjectId }: ProjectsViewProps) {
             Master proyek scaffolding &amp; insulation, jadwal durasi, konfigurasi dasar, serta pemilihan workspace aktif.
           </p>
         </div>
-        <Button onClick={openCreateModal}>
-          <Plus className="size-4" />
-          Tambah Proyek
-        </Button>
+        {canCreateProject && (
+          <Button onClick={openCreateModal}>
+            <Plus className="size-4" />
+            Tambah Proyek
+          </Button>
+        )}
       </div>
 
       {/* KPI Strip */}
@@ -229,12 +236,16 @@ export function ProjectsView({ projects, activeProjectId }: ProjectsViewProps) {
             Belum ada proyek terdaftar
           </h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-            Buat proyek pertama Anda untuk mulai mengelola register scaffolding, thermal insulation, laporan harian, dan inspeksi QA/QC.
+            {canCreateProject
+              ? "Buat proyek pertama Anda untuk mulai mengelola register scaffolding, thermal insulation, WBS, dan inspeksi QA/QC."
+              : "Anda belum ditugaskan ke proyek mana pun. Hubungi Administrator atau Project Manager untuk mendapatkan akses proyek."}
           </p>
-          <Button onClick={openCreateModal} className="mt-5">
-            <Plus className="size-4" />
-            Buat Proyek Pertama
-          </Button>
+          {canCreateProject && (
+            <Button onClick={openCreateModal} className="mt-5">
+              <Plus className="size-4" />
+              Buat Proyek Pertama
+            </Button>
+          )}
         </section>
       ) : filteredProjects.length === 0 ? (
         <section className="rounded-md border border-border bg-white p-8 text-center">

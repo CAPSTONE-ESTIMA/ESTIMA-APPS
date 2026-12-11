@@ -7,17 +7,15 @@ import {
   HardHat,
   LayoutDashboard,
   FolderKanban,
+  Network,
+  FileSpreadsheet,
   Layers,
   Thermometer,
   CalendarRange,
-  ClipboardList,
   Users,
   Package,
   ShieldCheck,
   ListChecks,
-  ShieldAlert,
-  Briefcase,
-  FileText,
   BarChart3,
   Settings,
   ChevronRight,
@@ -30,6 +28,7 @@ import {
 } from "lucide-react";
 import {
   MODULE_GROUPS,
+  getVisibleModules,
   modules,
   type ModuleIconName,
 } from "@/config/modules";
@@ -50,17 +49,15 @@ interface AppShellProps {
 const MODULE_ICONS: Record<ModuleIconName, React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
   projects: FolderKanban,
+  wbs: Network,
+  planning: CalendarRange,
+  "excel-integration": FileSpreadsheet,
   scaffolding: Layers,
   insulation: Thermometer,
-  planning: CalendarRange,
-  "daily-reports": ClipboardList,
-  manpower: Users,
-  materials: Package,
   quality: ShieldCheck,
   punchlist: ListChecks,
-  hse: ShieldAlert,
-  commercial: Briefcase,
-  documents: FileText,
+  manpower: Users,
+  materials: Package,
   reports: BarChart3,
   administration: Settings,
 };
@@ -105,16 +102,30 @@ export function AppShell({
     [projects, activeProjectId]
   );
 
+  const activeProjectRole = activeProject?.role ?? null;
+
+  const visibleModules = useMemo(
+    () => getVisibleModules(userRole, activeProjectRole),
+    [userRole, activeProjectRole]
+  );
+
+  const displayRoleLabel =
+    userRole === "admin"
+      ? "ADMIN"
+      : activeProjectRole
+      ? activeProjectRole.replace(/_/g, " ").toUpperCase()
+      : userRole.toUpperCase();
+
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return modules;
-    return modules.filter(
+    if (!q) return visibleModules;
+    return visibleModules.filter(
       (m) =>
         m.name.toLowerCase().includes(q) ||
         m.description.toLowerCase().includes(q) ||
         m.slug.toLowerCase().includes(q)
     );
-  }, [searchQuery]);
+  }, [searchQuery, visibleModules]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -150,7 +161,7 @@ export function AppShell({
     return (
       <div className="space-y-4">
         {MODULE_GROUPS.map((group) => {
-          const groupItems = modules.filter((m) => m.group === group.id);
+          const groupItems = visibleModules.filter((m) => m.group === group.id);
           if (groupItems.length === 0) return null;
 
           return (
@@ -256,10 +267,10 @@ export function AppShell({
           {!collapsed ? (
             <div className="rounded-md bg-[#112239] px-3 py-2.5">
               <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-blue-300">
-                ESTIMA OPS v1.2
+                ESTIMA CAPSTONE
               </p>
               <p className="mt-0.5 text-[11px] leading-4 text-slate-400">
-                Scaffolding &amp; Insulation Control
+                Project Control &amp; Field Ops
               </p>
             </div>
           ) : (
@@ -323,9 +334,9 @@ export function AppShell({
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Sticky Top Header */}
-        <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-4 py-2.5 md:px-6 print:hidden">
+        <header className="sticky top-0 z-30 flex h-16 flex-nowrap items-center justify-between gap-2 border-b border-border bg-white px-4 md:gap-3 md:px-6 print:hidden">
           {/* Left: Toggles + Project Context Area + Active Module Breadcrumb */}
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             {/* Mobile drawer button */}
             <button
               type="button"
@@ -352,13 +363,13 @@ export function AppShell({
             </button>
 
             {/* Project Context Area */}
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 shrink-0 items-center gap-2">
               <ProjectSwitcher projects={projects} activeProjectId={activeProjectId} />
               {activeProject && (
                 <span
                   title={`Status proyek: ${activeProject.status}`}
                   className={cn(
-                    "hidden items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase sm:inline-flex",
+                    "hidden shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase sm:inline-flex",
                     activeProject.status === "active"
                       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                       : activeProject.status === "draft"
@@ -382,17 +393,17 @@ export function AppShell({
             </div>
 
             {/* Breadcrumb Separator + Active Module */}
-            <div className="hidden items-center gap-1.5 text-xs text-muted-foreground xl:flex">
-              <ChevronRight className="size-3.5 text-slate-300" />
-              <span className="font-medium text-foreground">{activeModule.name}</span>
+            <div className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground xl:flex">
+              <ChevronRight className="size-3.5 shrink-0 text-slate-300" />
+              <span className="truncate font-medium text-foreground">{activeModule.name}</span>
             </div>
           </div>
 
           {/* Right: Quick Module Search (hidden on Dashboard) + Notifications + User Profile + Sign Out */}
-          <div className="flex items-center gap-2 md:gap-3">
+          <div className="flex shrink-0 items-center gap-2 md:gap-2.5">
             {/* Quick Module Jump Search */}
             {pathname !== "/dashboard" && (
-              <div ref={searchContainerRef} className="relative hidden md:block">
+              <div ref={searchContainerRef} className="relative hidden lg:block">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
                 <input
                   type="search"
@@ -412,7 +423,7 @@ export function AppShell({
                   }}
                   placeholder="Cari modul..."
                   aria-label="Cari dan pindah modul"
-                  className="h-9 w-44 rounded-md border border-slate-300 bg-slate-50 pl-8 pr-3 text-xs text-foreground transition-all focus:w-60 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  className="h-9 w-36 rounded-md border border-slate-300 bg-slate-50 pl-8 pr-3 text-xs text-foreground transition-all focus:w-48 focus:border-blue-600 focus:bg-white focus:outline-none xl:w-44 xl:focus:w-56"
                 />
                 {searchOpen && (
                   <div className="absolute right-0 top-11 z-40 w-72 overflow-hidden rounded-md border border-border bg-white shadow-lg">
@@ -513,7 +524,7 @@ export function AppShell({
               <div className="max-w-[140px] leading-tight">
                 <p className="truncate text-xs font-semibold text-foreground">{userName}</p>
                 <p className="truncate font-mono text-[10px] text-muted-foreground" title={userEmail}>
-                  {userRole.toUpperCase()}
+                  {displayRoleLabel}
                 </p>
               </div>
             </div>

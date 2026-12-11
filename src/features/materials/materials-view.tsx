@@ -108,7 +108,13 @@ export function MaterialsView({ activeProject, items }: MaterialsViewProps) {
     );
   }
 
-  const canWrite = ["manager", "planner", "supervisor"].includes(activeProject.role);
+  const canWrite = [
+    "manager",
+    "project_control",
+    "planner",
+    "supervisor",
+    "warehouse",
+  ].includes(activeProject.role);
   const canDelete = activeProject.role === "manager";
 
   function handleInlineLifecycle(item: MaterialItem, nextStatus: MaterialLifecycle) {

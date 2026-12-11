@@ -16,7 +16,7 @@ import {
   type ScaffoldTagStatus,
 } from "@/features/scaffolding/schema";
 
-const WRITE_ROLES = ["manager", "planner", "supervisor", "inspector"] as const;
+const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor", "inspector"] as const;
 
 export async function listProjectScaffolds(projectId: string): Promise<ScaffoldItem[]> {
   await requireProjectAccess(projectId);

@@ -14,7 +14,7 @@ import {
   type PlanningStatus,
 } from "@/features/planning/schema";
 
-const WRITE_ROLES = ["manager", "planner", "supervisor"] as const;
+const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor"] as const;
 
 export async function listProjectPlanningActivities(projectId: string): Promise<PlanningActivityItem[]> {
   await requireProjectAccess(projectId);

@@ -115,7 +115,9 @@ export function ManpowerView({ activeProject, records }: ManpowerViewProps) {
     );
   }
 
-  const canWrite = ["manager", "planner", "supervisor"].includes(activeProject.role);
+  const canWrite = ["manager", "project_control", "planner", "supervisor"].includes(
+    activeProject.role
+  );
   const canDelete = activeProject.role === "manager";
 
   function handleInlineStatus(item: ManpowerItem, nextStatus: ManpowerStatus) {
