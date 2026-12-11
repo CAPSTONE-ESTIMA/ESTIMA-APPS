@@ -1,23 +1,20 @@
 import type { Metadata } from "next";
 import { requirePageSession } from "@/server/auth/session";
-import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
-import { listProjectDocuments } from "@/server/services/document.service";
-import { DocumentsView } from "@/features/documents/documents-view";
+import { OutOfScopeNotice } from "@/components/layout/out-of-scope-notice";
 
-export const metadata: Metadata = { title: "Documents" };
+export const metadata: Metadata = {
+  title: "Documents — Terpadu di Evidence & Laporan",
+};
 
 export default async function DocumentsPage() {
-  const session = await requirePageSession();
-  const projects = await listMyProjects();
-  const activeProjectId = await getActiveProjectId(projects);
-  const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
-  const documents = activeProject ? await listProjectDocuments(activeProject.id) : [];
-
+  await requirePageSession();
   return (
-    <DocumentsView
-      activeProject={activeProject}
-      documents={documents}
-      currentUserName={session.user.name}
+    <OutOfScopeNotice
+      moduleName="Document Control Terpisah"
+      proposalRef="Tabel 3.2 & UC-P3 / UC-P7"
+      explanation="Pada ruang lingkup fokus Proposal Capstone, pengelolaan evidence foto dan dokumen proyek diintegrasikan langsung pada transaksi Progress Lapangan, Inspeksi QA/QC, serta pertukaran workbook Excel/PDF yang terkontrol."
+      recommendedHref="/planning"
+      recommendedLabel="Buka Planning & Progress Evidence"
     />
   );
 }

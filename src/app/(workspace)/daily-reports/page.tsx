@@ -1,26 +1,20 @@
 import type { Metadata } from "next";
 import { requirePageSession } from "@/server/auth/session";
-import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
-import { listProjectDailyReports } from "@/server/services/daily-report.service";
-import { DailyReportsView } from "@/features/daily-reports/daily-reports-view";
+import { OutOfScopeNotice } from "@/components/layout/out-of-scope-notice";
 
 export const metadata: Metadata = {
-  title: "Daily Reports",
+  title: "Daily Reports — Terpadu di Planning & Progress",
 };
 
 export default async function DailyReportsPage() {
-  const session = await requirePageSession();
-  const projects = await listMyProjects();
-  const activeProjectId = await getActiveProjectId(projects);
-  const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
-
-  const reports = activeProject ? await listProjectDailyReports(activeProject.id) : [];
-
+  await requirePageSession();
   return (
-    <DailyReportsView
-      activeProject={activeProject}
-      reports={reports}
-      currentUserName={session.user.name}
+    <OutOfScopeNotice
+      moduleName="Daily Reports Terpisah"
+      proposalRef="Tabel 3.2 & UC-07 / UC-13"
+      explanation="Pada ruang lingkup fokus Proposal Capstone, pencatatan capaian lapangan harian/periodik dipusatkan pada Entri Progress Lapangan & Evidence (UC-07/UC-08) serta Timesheet/Manhour di modul Manpower (UC-13) agar tidak terjadi pencatatan ganda."
+      recommendedHref="/planning"
+      recommendedLabel="Buka Input Progress & Persetujuan"
     />
   );
 }

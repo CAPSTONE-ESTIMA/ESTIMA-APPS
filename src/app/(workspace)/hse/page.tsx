@@ -1,23 +1,20 @@
 import type { Metadata } from "next";
 import { requirePageSession } from "@/server/auth/session";
-import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
-import { listProjectHseRecords } from "@/server/services/hse.service";
-import { HseView } from "@/features/hse/hse-view";
+import { OutOfScopeNotice } from "@/components/layout/out-of-scope-notice";
 
-export const metadata: Metadata = { title: "HSE" };
+export const metadata: Metadata = {
+  title: "HSE — Fase Lanjutan",
+};
 
 export default async function HsePage() {
-  const session = await requirePageSession();
-  const projects = await listMyProjects();
-  const activeProjectId = await getActiveProjectId(projects);
-  const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
-  const records = activeProject ? await listProjectHseRecords(activeProject.id) : [];
-
+  await requirePageSession();
   return (
-    <HseView
-      activeProject={activeProject}
-      records={records}
-      currentUserName={session.user.name}
+    <OutOfScopeNotice
+      moduleName="HSE"
+      proposalRef="Subbab 3.4.1.c & 5.3.5"
+      explanation="Sesuai Batasan Perancangan Proposal Capstone, fungsi HSE mendalam direncanakan pada tahap pengembangan lanjutan setelah modul inti pengendalian proyek (WBS, Progress & Evidence Scaffolding/Insulation, QA/QC, Manpower/Material, dan Integrasi Excel) stabil."
+      recommendedHref="/quality"
+      recommendedLabel="Buka Modul QA/QC & Inspeksi"
     />
   );
 }
