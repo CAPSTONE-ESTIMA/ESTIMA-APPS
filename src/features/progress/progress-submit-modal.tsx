@@ -71,6 +71,11 @@ export function ProgressSubmitModal({ projectId, item, rule, onClose, onSuccess 
     classification: classification ?? "none",
   });
   const isOverrun = overrun.status !== "ok";
+  // Hide a stale "pick a classification" hint once the user has picked one or the overrun is gone.
+  const visibleError =
+    serverError && serverError.startsWith("Pilih klasifikasi") && overrun.status !== "needs_classification"
+      ? null
+      : serverError;
   const isBlocked = overrun.status === "blocked";
 
   useEffect(() => {
@@ -240,9 +245,9 @@ export function ProgressSubmitModal({ projectId, item, rule, onClose, onSuccess 
             {errors.remarks && <p className="text-xs text-red-600">{errors.remarks.message}</p>}
           </label>
 
-          {serverError && (
+          {visibleError && (
             <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-              {serverError}
+              {visibleError}
             </div>
           )}
 
