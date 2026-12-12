@@ -8,6 +8,7 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  Download,
   Eye,
   History,
   Loader2,
@@ -43,6 +44,7 @@ import {
   type ProjectTemplate,
 } from "./schema";
 import { selectActiveProjectAction, updateProjectConfigAction } from "./actions";
+import { projectDetailHref } from "./project-key";
 import { ProjectFormModal } from "./project-form-modal";
 
 interface ProjectDetailViewProps {
@@ -279,7 +281,17 @@ export function ProjectDetailView({
             Project ID &amp; Role Anda
           </p>
           <p className="mt-1.5 font-mono text-[11px] text-slate-600" title={project.id}>
-            {project.id.slice(0, 13)}… · <span className="font-sans font-semibold capitalize text-foreground">{project.role}</span>
+            {project.id.slice(0, 13)}… · <span className="font-sans font-semibold capitalize text-foreground">{project.role.replace(/_/g, " ")}</span>
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Akses via{" "}
+            <Link href={projectDetailHref(project.code)} className="font-mono underline-offset-2 hover:underline">
+              /{project.code}
+            </Link>{" "}
+            atau{" "}
+            <Link href={`/projects/${project.id}`} className="font-mono underline-offset-2 hover:underline">
+              UUID
+            </Link>
           </p>
         </div>
       </section>
@@ -771,9 +783,23 @@ export function ProjectDetailView({
               </p>
             </div>
           </div>
-          <Button asChild size="sm" variant="outline" className="shrink-0 whitespace-nowrap">
-            <Link href="/administration">Lihat Semua Audit</Link>
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button asChild size="sm" variant="outline" className="whitespace-nowrap">
+              <a
+                href={`/api/audit/export?projectId=${encodeURIComponent(project.id)}`}
+                download
+                title="Export seluruh riwayat audit proyek ini (CSV)"
+              >
+                <Download className="size-3.5" />
+                Export CSV
+              </a>
+            </Button>
+            {isActiveWorkspace && (
+              <Button asChild size="sm" variant="outline" className="whitespace-nowrap">
+                <Link href="/administration">Lihat Semua Audit</Link>
+              </Button>
+            )}
+          </div>
         </div>
 
         {auditHistory.length === 0 ? (
