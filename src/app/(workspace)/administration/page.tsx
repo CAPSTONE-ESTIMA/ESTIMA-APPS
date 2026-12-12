@@ -24,6 +24,8 @@ export default async function AdministrationPage() {
       users={overview.users}
       members={overview.members}
       auditLogs={overview.auditLogs}
+      auditEntityTypes={overview.auditEntityTypes}
+      auditScopeProjectId={overview.auditScopeProjectId}
     />
   );
 }

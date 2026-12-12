@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { auditLogs, projects, user } from "@/server/db/schema";
 
@@ -22,7 +22,15 @@ export interface FindAuditLogsFilter {
   projectId?: string | null;
   entityType?: string | null;
   action?: string | null;
+  /** Case-insensitive free-text search across action, entity, actor, project code, and metadata. */
+  search?: string | null;
   limit?: number;
+}
+
+export const AUDIT_QUERY_MAX_LIMIT = 5000;
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
 /**
@@ -49,7 +57,7 @@ export async function insertAuditLogRecord(
 }
 
 export async function findAuditLogRecords(filter: FindAuditLogsFilter = {}) {
-  const safeLimit = Math.max(1, Math.min(filter.limit ?? 100, 500));
+  const safeLimit = Math.max(1, Math.min(filter.limit ?? 100, AUDIT_QUERY_MAX_LIMIT));
   const conditions: SQL[] = [];
 
   if (filter.projectId) {
@@ -60,6 +68,20 @@ export async function findAuditLogRecords(filter: FindAuditLogsFilter = {}) {
   }
   if (filter.action) {
     conditions.push(eq(auditLogs.action, filter.action));
+  }
+  const search = filter.search?.trim();
+  if (search) {
+    const pattern = `%${escapeLikePattern(search)}%`;
+    const searchCondition = or(
+      ilike(auditLogs.action, pattern),
+      ilike(auditLogs.entityType, pattern),
+      ilike(auditLogs.entityId, pattern),
+      ilike(user.name, pattern),
+      ilike(user.email, pattern),
+      ilike(projects.code, pattern),
+      sql`${auditLogs.metadata}::text ILIKE ${pattern}`
+    );
+    if (searchCondition) conditions.push(searchCondition);
   }
 
   const baseQuery = getDb()
@@ -88,4 +110,15 @@ export async function findAuditLogRecords(filter: FindAuditLogsFilter = {}) {
   }
 
   return baseQuery.orderBy(desc(auditLogs.createdAt)).limit(safeLimit);
+}
+
+/**
+ * Distinct entity types available for the Audit Trail filter (not limited to the loaded page).
+ */
+export async function findAuditEntityTypes(projectId?: string | null): Promise<string[]> {
+  const query = getDb().selectDistinct({ entityType: auditLogs.entityType }).from(auditLogs);
+  const rows = projectId
+    ? await query.where(eq(auditLogs.projectId, projectId)).orderBy(asc(auditLogs.entityType))
+    : await query.orderBy(asc(auditLogs.entityType));
+  return rows.map((row) => row.entityType);
 }

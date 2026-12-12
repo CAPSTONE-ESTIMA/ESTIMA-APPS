@@ -9,7 +9,7 @@ import {
   updateStaffUserRecord,
   upsertProjectMemberRecord,
 } from "@/server/repositories/admin.repository";
-import { listAuditTrail } from "@/server/services/audit.service";
+import { listAuditEntityTypes, listAuditTrail } from "@/server/services/audit.service";
 import {
   assignMemberSchema,
   createUserSchema,
@@ -36,6 +36,10 @@ export async function getAdminOverview(activeProjectId: string | null): Promise<
   users: AdminUserItem[];
   members: ProjectMemberItem[];
   auditLogs: AuditLogItem[];
+  auditEntityTypes: string[];
+  /** Scope of the audit tab: `null` = global (system admin), otherwise the active project id. */
+  auditScopeProjectId: string | null;
+  canViewAudit: boolean;
 }> {
   const session = await requireSession();
   const isSystemAdmin = (session.user as { systemRole?: string }).systemRole === "admin";
@@ -50,14 +54,16 @@ export async function getAdminOverview(activeProjectId: string | null): Promise<
     }
   }
 
-  const [usersRaw, membersRaw, auditLogs] = await Promise.all([
+  const auditScopeProjectId = isSystemAdmin ? null : activeProjectId;
+  const canViewAudit = isSystemAdmin || Boolean(activeProjectId && canViewProject);
+
+  const [usersRaw, membersRaw, auditLogs, auditEntityTypes] = await Promise.all([
     isSystemAdmin ? listAllUsersRecord() : Promise.resolve([]),
     activeProjectId && canViewProject ? listProjectMembersRecord(activeProjectId) : Promise.resolve([]),
-    isSystemAdmin
-      ? listAuditTrail({ projectId: null, limit: 150 })
-      : activeProjectId && canViewProject
-      ? listAuditTrail({ projectId: activeProjectId, limit: 150 })
+    canViewAudit
+      ? listAuditTrail({ projectId: auditScopeProjectId, limit: 150 })
       : Promise.resolve([]),
+    canViewAudit ? listAuditEntityTypes(auditScopeProjectId) : Promise.resolve([]),
   ]);
 
   return {
@@ -65,6 +71,9 @@ export async function getAdminOverview(activeProjectId: string | null): Promise<
     users: usersRaw.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() })),
     members: membersRaw,
     auditLogs,
+    auditEntityTypes,
+    auditScopeProjectId,
+    canViewAudit,
   };
 }
 
