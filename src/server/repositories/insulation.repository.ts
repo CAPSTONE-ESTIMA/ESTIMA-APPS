@@ -3,7 +3,9 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { insulationWorks } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
+import { stageDirection } from "@/lib/insulation-stages";
 import {
+  INSULATION_STATUS_META,
   describeInsulationSpec,
   type InsulationInput,
   type InsulationStatus,
@@ -114,7 +116,11 @@ export async function updateInsulationRecord(
       action: "insulation.updated",
       entityType: "insulation_work",
       entityId: updated.id,
-      summary: `Memperbarui insulasi [${updated.workCode}] — ${describeInsulationSpec(updated)}`,
+      summary:
+        `Memperbarui insulasi [${updated.workCode}] — ${describeInsulationSpec(updated)}` +
+        (existing.status !== updated.status
+          ? `; stage ${INSULATION_STATUS_META[existing.status].label} → ${INSULATION_STATUS_META[updated.status].label}`
+          : ""),
       before: existing,
       after: updated,
       metadata: {
@@ -143,6 +149,10 @@ export async function updateInsulationStatusRecord(
       .limit(1)
       .for("update");
 
+    if (!existing) throw new Error("Item insulasi tidak ditemukan.");
+    // Same stage and progress: nothing changed, so nothing to record in the audit trail.
+    if (existing.status === status && existing.progressPercent === progressPercent) return existing;
+
     const [updated] = await tx
       .update(insulationWorks)
       .set({
@@ -161,10 +171,17 @@ export async function updateInsulationStatusRecord(
       action: "insulation.status_changed",
       entityType: "insulation_work",
       entityId: updated.id,
-      before: existing,
-      after: updated,
+      summary:
+        `Stage insulasi [${updated.workCode}]: ${INSULATION_STATUS_META[existing.status].label} → ` +
+        `${INSULATION_STATUS_META[status].label} (${existing.progressPercent}% → ${progressPercent}%)` +
+        (stageDirection(existing.status, status) === "backward" ? " — mundur / rework" : ""),
+      before: { status: existing.status, progressPercent: existing.progressPercent },
+      after: { status, progressPercent },
       metadata: {
         workCode: updated.workCode,
+        fromStatus: existing.status,
+        toStatus: status,
+        direction: stageDirection(existing.status, status),
         status,
         progressPercent,
       },
