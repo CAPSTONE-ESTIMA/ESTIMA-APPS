@@ -28,6 +28,7 @@ import {
 } from "./schema";
 import { deleteScaffoldAction, updateScaffoldStatusAction } from "./actions";
 import { ScaffoldFormModal } from "./scaffold-form-modal";
+import { ScaffTagBadge } from "./scaff-tag-badge";
 
 interface ScaffoldingViewProps {
   activeProject: ProjectSummary | null;
@@ -356,7 +357,6 @@ export function ScaffoldingView({
               </thead>
               <tbody className="divide-y divide-border">
                 {filtered.map((item) => {
-                  const tagMeta = SCAFFOLD_TAG_META[item.tagStatus];
                   const statusMeta = SCAFFOLD_STATUS_META[item.status];
                   const vol = calcScaffoldVolume(item.lengthM, item.widthM, item.heightM);
 
@@ -393,15 +393,7 @@ export function ScaffoldingView({
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[11px] font-semibold",
-                            tagMeta.badgeClass
-                          )}
-                        >
-                          <span className={cn("size-2 rounded-full", tagMeta.dotClass)} />
-                          {tagMeta.shortLabel}
-                        </span>
+                        <ScaffTagBadge tagStatus={item.tagStatus} />
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 align-top">

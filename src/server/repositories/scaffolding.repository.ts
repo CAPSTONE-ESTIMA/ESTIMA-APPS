@@ -3,7 +3,12 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { scaffolds } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
-import type { ScaffoldInput, ScaffoldStatus, ScaffoldTagStatus } from "@/features/scaffolding/schema";
+import {
+  calcScaffoldVolume,
+  type ScaffoldInput,
+  type ScaffoldStatus,
+  type ScaffoldTagStatus,
+} from "@/features/scaffolding/schema";
 
 export async function listScaffoldsByProject(projectId: string) {
   return getDb()
@@ -41,17 +46,23 @@ export async function createScaffoldRecord(projectId: string, actorId: string, i
       })
       .returning();
 
+    const createdVolume = calcScaffoldVolume(created.lengthM, created.widthM, created.heightM);
+
     await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "scaffold.created",
       entityType: "scaffold",
       entityId: created.id,
-      summary: `Membuat scaffold [${created.scaffoldCode}] di ${created.area} (${created.status})`,
+      summary: `Membuat scaffold [${created.scaffoldCode}] di ${created.area} (${createdVolume} m³, tag ${created.tagStatus})`,
       after: {
         scaffoldCode: created.scaffoldCode,
         area: created.area,
         location: created.location,
+        lengthM: created.lengthM,
+        widthM: created.widthM,
+        heightM: created.heightM,
+        volumeM3: createdVolume,
         status: created.status,
         tagStatus: created.tagStatus,
       },
@@ -119,6 +130,7 @@ export async function updateScaffoldRecord(
         lengthM: existing.lengthM,
         widthM: existing.widthM,
         heightM: existing.heightM,
+        volumeM3: calcScaffoldVolume(existing.lengthM, existing.widthM, existing.heightM),
       },
       after: {
         scaffoldCode: updated.scaffoldCode,
@@ -129,6 +141,7 @@ export async function updateScaffoldRecord(
         lengthM: updated.lengthM,
         widthM: updated.widthM,
         heightM: updated.heightM,
+        volumeM3: calcScaffoldVolume(updated.lengthM, updated.widthM, updated.heightM),
       },
     });
 

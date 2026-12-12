@@ -24,10 +24,10 @@ import { cn } from "@/lib/utils";
 import type { ProjectSummary } from "@/features/project/schema";
 import {
   SCAFFOLD_STATUS_META,
-  SCAFFOLD_TAG_META,
   calcScaffoldVolume,
   type ScaffoldItem,
 } from "@/features/scaffolding/schema";
+import { ScaffTagBadge } from "@/features/scaffolding/scaff-tag-badge";
 import {
   INSULATION_STATUS_META,
   INSULATION_TYPE_META,
@@ -444,7 +444,6 @@ export function DashboardModuleExplorer({
                 </thead>
                 <tbody className="divide-y divide-border">
                   {scaffolds.map((s) => {
-                    const tag = SCAFFOLD_TAG_META[s.tagStatus];
                     const st = SCAFFOLD_STATUS_META[s.status];
                     return (
                       <tr key={s.id} className="hover:bg-slate-50/80">
@@ -457,10 +456,7 @@ export function DashboardModuleExplorer({
                           {s.lengthM}×{s.widthM}×{s.heightM}m ({calcScaffoldVolume(s.lengthM, s.widthM, s.heightM)} m³)
                         </td>
                         <td className="px-4 py-3">
-                          <span className={cn("inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[11px] font-semibold", tag.badgeClass)}>
-                            <span className={cn("size-2 rounded-full", tag.dotClass)} />
-                            {tag.shortLabel}
-                          </span>
+                          <ScaffTagBadge tagStatus={s.tagStatus} />
                         </td>
                         <td className="px-4 py-3">
                           <span className={cn("inline-flex rounded border px-2 py-0.5 text-xs font-medium", st.badgeClass)}>

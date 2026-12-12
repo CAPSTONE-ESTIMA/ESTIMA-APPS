@@ -18,6 +18,7 @@ import {
   type ScaffoldItem,
 } from "./schema";
 import { createScaffoldAction, updateScaffoldAction } from "./actions";
+import { ScaffTagBadge } from "./scaff-tag-badge";
 
 interface ScaffoldFormModalProps {
   projectId: string;
@@ -84,9 +85,9 @@ export function ScaffoldFormModal({
         },
   });
 
-  const [lengthM, widthM, heightM] = useWatch({
+  const [lengthM, widthM, heightM, watchedTagStatus] = useWatch({
     control,
-    name: ["lengthM", "widthM", "heightM"],
+    name: ["lengthM", "widthM", "heightM", "tagStatus"],
   });
 
   const liveVolume =
@@ -341,9 +342,12 @@ export function ScaffoldFormModal({
             </div>
 
             <div>
-              <label htmlFor="scf-tag" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-700">
-                ScaffTag Status
-              </label>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label htmlFor="scf-tag" className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  ScaffTag Status
+                </label>
+                <ScaffTagBadge tagStatus={watchedTagStatus ?? "red"} />
+              </div>
               <select
                 id="scf-tag"
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-foreground focus:border-blue-600 focus:bg-white focus:outline-none"
