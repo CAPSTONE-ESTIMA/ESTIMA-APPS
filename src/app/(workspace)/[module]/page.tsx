@@ -9,6 +9,7 @@ import { getActiveProjectId, listMyProjects } from "@/server/services/project.se
 const IMPLEMENTED_SLUGS = new Set([
   "dashboard",
   "projects",
+  "wbs",
   "scaffolding",
   "insulation",
   "planning",
