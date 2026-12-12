@@ -161,6 +161,13 @@ export const insulationInputSchema = z
       .max(100_000, "Jumlah item maksimal 100.000.")
       .nullable()
       .optional(),
+    /** Harga satuan kontrak per M² (SCRUM-86). Kosong = belum ada harga. */
+    unitRate: z
+      .number({ error: "Harga satuan harus berupa angka." })
+      .min(0, "Harga satuan tidak boleh negatif.")
+      .max(1_000_000_000, "Harga satuan terlalu besar.")
+      .nullable()
+      .optional(),
     quantity: z
       .number({ error: "Quantity wajib diisi." })
       .positive("Quantity harus lebih besar dari 0.")
@@ -255,6 +262,7 @@ export interface InsulationWorkItem {
   pipeSizeInch: string | null;
   pipeOdMm: number | null;
   itemCount: number | null;
+  unitRate: number | null;
   quantity: number;
   unit: InsulationUnit;
   status: InsulationStatus;

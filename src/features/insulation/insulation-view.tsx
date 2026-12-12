@@ -38,9 +38,12 @@ import {
   type SurfaceRule,
 } from "@/lib/insulation-surface";
 import { InsulationFormModal } from "./insulation-form-modal";
+import { InsulationExportButton } from "@/features/insulation/insulation-export-button";
 
 interface InsulationViewProps {
   activeProject: ProjectSummary | null;
+  /** Project Control / PM / Admin may download the client Excel workbook (SCRUM-86). */
+  canExport?: boolean;
   items: InsulationWorkItem[];
   workItems: WorkItemOption[];
   surfaceRule: SurfaceRule;
@@ -58,7 +61,7 @@ const TYPE_FILTERS: { value: "all" | InsulationType; label: string }[] = [
 
 const m2Format = (value: number) => value.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function InsulationView({ activeProject, items, workItems, surfaceRule }: InsulationViewProps) {
+export function InsulationView({ activeProject, items, workItems, surfaceRule, canExport = false }: InsulationViewProps) {
   const router = useRouter();
   const workItemCodes = useMemo(() => new Map(workItems.map((w) => [w.id, w.itemCode])), [workItems]);
   const [search, setSearch] = useState("");
@@ -200,17 +203,24 @@ export function InsulationView({ activeProject, items, workItems, surfaceRule }:
             Pelacakan pekerjaan Hot, Cold, Cryogenic, &amp; Acoustic insulation beserta material, cladding, kuantitas, dan tahap QC.
           </p>
         </div>
-        {canWrite && (
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setModalOpen(true);
-            }}
-          >
-            <Plus className="size-4" />
-            Tambah Work Item
-          </Button>
-        )}
+        <div className="flex flex-wrap items-start gap-2">
+          <InsulationExportButton
+            projectId={activeProject.id}
+            startDate={activeProject.startDate}
+            canExport={canExport}
+          />
+          {canWrite && (
+            <Button
+              onClick={() => {
+                setEditing(null);
+                setModalOpen(true);
+              }}
+            >
+              <Plus className="size-4" />
+              Tambah Work Item
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* KPI Strip */}

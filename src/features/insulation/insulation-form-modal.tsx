@@ -92,6 +92,7 @@ export function InsulationFormModal({
           pipeSizeInch: item.pipeSizeInch ?? "",
           pipeOdMm: item.pipeOdMm ?? null,
           itemCount: item.itemCount ?? null,
+          unitRate: item.unitRate ?? null,
           quantity: item.quantity,
           unit: item.unit,
           status: item.status,
@@ -113,6 +114,7 @@ export function InsulationFormModal({
           pipeSizeInch: "",
           pipeOdMm: null,
           itemCount: null,
+          unitRate: null,
           quantity: 10,
           unit: "m2",
           status: "not_started",
@@ -398,6 +400,21 @@ export function InsulationFormModal({
                   {...register("itemCount", { setValueAs: optionalNumber })}
                 />
                 {errors.itemCount && <p className="mt-1 text-xs text-red-600">{errors.itemCount.message}</p>}
+              </div>
+              <div>
+                <label htmlFor="ins-unit-rate" className="mb-1 block text-xs text-slate-600">
+                  Harga Satuan (Rp / M²)
+                </label>
+                <input
+                  id="ins-unit-rate"
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="opsional, untuk WF %"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm focus:border-blue-600 focus:outline-none"
+                  {...register("unitRate", { setValueAs: optionalNumber })}
+                />
+                {errors.unitRate && <p className="mt-1 text-xs text-red-600">{errors.unitRate.message}</p>}
               </div>
             </div>
             <PipeFields

@@ -233,6 +233,8 @@ export const insulationWorks = pgTable(
     pipeOdMm: doublePrecision("pipe_od_mm"),
     /** Jumlah item/ea (kolom ITEM di template, SCRUM-85). */
     itemCount: integer("item_count"),
+    /** Harga satuan kontrak per M² (Rp), basis kolom "Total Harga" & bobot WF (SCRUM-86). */
+    unitRate: doublePrecision("unit_rate"),
     quantity: doublePrecision("quantity").notNull(),
     unit: text("unit", { enum: ["m2", "m", "m3", "pcs", "lot"] })
       .notNull()

@@ -647,6 +647,20 @@ export function ProjectDetailView({
             </div>
 
             <div>
+              <label htmlFor="cfg-contract-number" className="mb-1.5 block text-xs font-semibold uppercase text-slate-700">
+                No. Kontrak / PO (header laporan Excel)
+              </label>
+              <input
+                id="cfg-contract-number"
+                disabled={!canManage || isPending}
+                value={config.contractNumber}
+                onChange={(e) => setConfig((prev) => ({ ...prev, contractNumber: e.target.value }))}
+                placeholder="Contoh: 4500012345"
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none disabled:opacity-60"
+              />
+            </div>
+
+            <div>
               <label htmlFor="cfg-notes" className="mb-1.5 block text-xs font-semibold uppercase text-slate-700">
                 Catatan Konfigurasi / Client Spec
               </label>

@@ -120,6 +120,8 @@ export const projectConfigSchema = z.object({
   ),
   calculationRule: calculationRuleSchema.default(() => calculationRuleSchema.parse({})),
   costBasis: costBasisSchema.default(() => costBasisSchema.parse({})),
+  /** Nomor kontrak / PO untuk header laporan Excel (SCRUM-86). */
+  contractNumber: z.string().trim().max(120, "Nomor kontrak maksimal 120 karakter.").default(""),
   notes: z.string().trim().max(500, "Catatan maksimal 500 karakter.").default(""),
 });
 
@@ -214,6 +216,7 @@ export function normalizeProjectConfig(
     enabledModules,
     calculationRule,
     costBasis,
+    contractNumber: pickValid(shape.contractNumber, source.contractNumber, defaults.contractNumber),
     notes: pickValid(shape.notes, source.notes, defaults.notes),
   };
 }

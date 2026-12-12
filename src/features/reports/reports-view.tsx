@@ -20,6 +20,7 @@ import type { ManpowerItem } from "@/features/manpower/schema";
 import type { MaterialItem } from "@/features/materials/schema";
 import type { QaInspectionItem } from "@/features/quality/schema";
 import type { PunchItemRecord } from "@/features/punchlist/schema";
+import { InsulationExportButton } from "@/features/insulation/insulation-export-button";
 
 interface ReportsViewProps {
   activeProject: ProjectSummary | null;
@@ -31,6 +32,7 @@ interface ReportsViewProps {
   materials: MaterialItem[];
   qaInspections: QaInspectionItem[];
   punchItems: PunchItemRecord[];
+  canExportInsulationXlsx?: boolean;
 }
 
 function escapeCsv(val: unknown): string {
@@ -68,6 +70,7 @@ export function ReportsView({
   materials,
   qaInspections,
   punchItems,
+  canExportInsulationXlsx = false,
 }: ReportsViewProps) {
   if (!activeProject) {
     return (
@@ -349,6 +352,14 @@ export function ReportsView({
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-600">
           Export Spreadsheet Register (CSV / Excel)
         </h2>
+        <div className="mb-4">
+          <InsulationExportButton
+            projectId={activeProject.id}
+            startDate={activeProject.startDate}
+            canExport={canExportInsulationXlsx}
+            variant="card"
+          />
+        </div>
         <div className="grid gap-4 md:grid-cols-2">
           {exportCatalog.map((rep) => (
             <section

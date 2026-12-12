@@ -22,6 +22,7 @@ function surfaceColumns(input: InsulationInput) {
     pipeSizeInch: pipe ? input.pipeSizeInch?.trim() || null : null,
     pipeOdMm: pipe ? input.pipeOdMm ?? null : null,
     itemCount: input.itemCount ?? null,
+    unitRate: input.unitRate ?? null,
   };
 }
 

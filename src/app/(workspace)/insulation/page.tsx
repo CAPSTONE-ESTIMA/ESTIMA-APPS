@@ -5,13 +5,14 @@ import { getProjectSurfaceRule, listProjectInsulationWorks } from "@/server/serv
 import { DEFAULT_SURFACE_RULE } from "@/lib/insulation-surface";
 import { listWorkItemOptions } from "@/server/services/wbs.service";
 import { InsulationView } from "@/features/insulation/insulation-view";
+import { canExportInsulationReport } from "@/server/services/insulation-report.service";
 
 export const metadata: Metadata = {
   title: "Insulation",
 };
 
 export default async function InsulationPage() {
-  await requirePageSession();
+  const session = await requirePageSession();
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -25,6 +26,12 @@ export default async function InsulationPage() {
     : [[], [], DEFAULT_SURFACE_RULE];
 
   return (
-    <InsulationView activeProject={activeProject} items={items} workItems={workItems} surfaceRule={surfaceRule} />
+    <InsulationView
+      activeProject={activeProject}
+      items={items}
+      workItems={workItems}
+      surfaceRule={surfaceRule}
+      canExport={canExportInsulationReport(activeProject?.role, (session.user as { systemRole?: string }).systemRole)}
+    />
   );
 }
