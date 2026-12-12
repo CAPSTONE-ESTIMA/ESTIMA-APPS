@@ -592,3 +592,79 @@ export const projectDocuments = pgTable(
     index("documents_project_cat_idx").on(t.projectId, t.category),
   ]
 );
+
+/**
+ * WBS Nodes (UC-05 / SCRUM-48): hierarchical project breakdown (area / work_package / discipline).
+ */
+export const wbsNodes = pgTable(
+  "wbs_nodes",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    parentId: text("parent_id"),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    nodeType: text("node_type", {
+      enum: ["area", "work_package", "discipline"],
+    })
+      .notNull()
+      .default("work_package"),
+    discipline: text("discipline", {
+      enum: ["scaffolding", "insulation", "general"],
+    })
+      .notNull()
+      .default("general"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("wbs_nodes_project_code_uq").on(t.projectId, t.code),
+    index("wbs_nodes_project_parent_idx").on(t.projectId, t.parentId),
+  ]
+);
+
+/**
+ * Work Items (UC-05 / SCRUM-49): canonical contract work items linked to a WBS node.
+ */
+export const workItems = pgTable(
+  "work_items",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    wbsNodeId: text("wbs_node_id")
+      .notNull()
+      .references(() => wbsNodes.id, { onDelete: "cascade" }),
+    itemCode: text("item_code").notNull(),
+    equipmentOrTag: text("equipment_or_tag"),
+    description: text("description").notNull(),
+    discipline: text("discipline", {
+      enum: ["scaffolding", "insulation", "general"],
+    })
+      .notNull()
+      .default("scaffolding"),
+    uom: text("uom").notNull().default("m2"),
+    contractQty: doublePrecision("contract_qty").notNull().default(0),
+    weightFactor: doublePrecision("weight_factor").notNull().default(1),
+    plannedQtyToDate: doublePrecision("planned_qty_to_date").notNull().default(0),
+    status: text("status", { enum: ["active", "completed", "on_hold"] })
+      .notNull()
+      .default("active"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("work_items_project_code_uq").on(t.projectId, t.itemCode),
+    index("work_items_project_wbs_idx").on(t.projectId, t.wbsNodeId),
+  ]
+);
