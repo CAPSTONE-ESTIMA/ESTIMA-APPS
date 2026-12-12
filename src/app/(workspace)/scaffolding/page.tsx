@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
+import { findProjectByIdForUser } from "@/server/repositories/project.repository";
+import { normalizeProjectConfig } from "@/features/project/schema";
 import { listProjectScaffolds } from "@/server/services/scaffolding.service";
 import { ScaffoldingView } from "@/features/scaffolding/scaffolding-view";
 
@@ -14,13 +16,23 @@ export default async function ScaffoldingPage() {
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
-  const scaffolds = activeProject ? await listProjectScaffolds(activeProject.id) : [];
+  const [scaffolds, projectRow] = activeProject
+    ? await Promise.all([
+        listProjectScaffolds(activeProject.id),
+        findProjectByIdForUser(activeProject.id, session.user.id),
+      ])
+    : [[], null];
+
+  const inspectionCycleDays = normalizeProjectConfig(
+    projectRow?.configuration
+  ).scaffoldInspectionCycleDays;
 
   return (
     <ScaffoldingView
       activeProject={activeProject}
       scaffolds={scaffolds}
       currentUserName={session.user.name}
+      inspectionCycleDays={inspectionCycleDays}
     />
   );
 }

@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Plus,
   Search,
   Pencil,
@@ -21,6 +22,8 @@ import {
   SCAFFOLD_STATUS_META,
   SCAFFOLD_TAG_META,
   calcScaffoldVolume,
+  getInspectionOverdueDays,
+  isScaffoldInspectionOverdue,
   scaffoldStatusValues,
   type ScaffoldItem,
   type ScaffoldStatus,
@@ -34,6 +37,7 @@ interface ScaffoldingViewProps {
   activeProject: ProjectSummary | null;
   scaffolds: ScaffoldItem[];
   currentUserName: string;
+  inspectionCycleDays: number;
 }
 
 const TAG_FILTERS: { value: "all" | ScaffoldTagStatus; label: string }[] = [
@@ -48,11 +52,13 @@ export function ScaffoldingView({
   activeProject,
   scaffolds,
   currentUserName,
+  inspectionCycleDays,
 }: ScaffoldingViewProps) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [tagFilter, setTagFilter] = useState<"all" | ScaffoldTagStatus>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | ScaffoldStatus>("all");
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ScaffoldItem | null>(null);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -73,6 +79,7 @@ export function ScaffoldingView({
       pendingInsp: scaffolds.filter(
         (s) => s.status === "ready_for_inspection" || s.status === "re_inspection"
       ).length,
+      overdue: scaffolds.filter((s) => isScaffoldInspectionOverdue(s)).length,
     };
   }, [scaffolds]);
 
@@ -81,6 +88,7 @@ export function ScaffoldingView({
     return scaffolds.filter((item) => {
       if (tagFilter !== "all" && item.tagStatus !== tagFilter) return false;
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
+      if (onlyOverdue && !isScaffoldInspectionOverdue(item)) return false;
       if (!q) return true;
       return (
         item.scaffoldCode.toLowerCase().includes(q) ||
@@ -90,7 +98,7 @@ export function ScaffoldingView({
         item.scaffoldType.toLowerCase().includes(q)
       );
     });
-  }, [scaffolds, search, tagFilter, statusFilter]);
+  }, [scaffolds, search, tagFilter, statusFilter, onlyOverdue]);
 
   if (!activeProject) {
     return (
@@ -175,7 +183,8 @@ export function ScaffoldingView({
             Scaffolding Register &amp; ScaffTag Control
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Kontrol permintaan, erection, status ScaffTag (Green/Yellow/Red), dimensi volume, dan siklus inspeksi.
+            Kontrol 10 tahap lifecycle, status ScaffTag (Green/Yellow/Red/None), volume m³, dan siklus inspeksi setiap{" "}
+            <strong className="font-mono text-foreground">{inspectionCycleDays} hari</strong>.
           </p>
         </div>
         {canWrite && (
@@ -228,7 +237,10 @@ export function ScaffoldingView({
           </h2>
           <p className="mt-3 font-mono text-3xl font-semibold text-red-700">{stats.red}</p>
           <p className="mt-2 text-xs text-muted-foreground">
-            {stats.pendingInsp} menunggu inspeksi inspector
+            {stats.pendingInsp} menunggu inspeksi ·{" "}
+            <span className={stats.overdue > 0 ? "font-semibold text-red-700" : ""}>
+              {stats.overdue} overdue
+            </span>
           </p>
         </section>
       </div>
@@ -284,6 +296,21 @@ export function ScaffoldingView({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOnlyOverdue((v) => !v)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
+              onlyOverdue
+                ? "border-red-600 bg-red-600 text-white"
+                : stats.overdue > 0
+                ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                : "border-border bg-white text-slate-600 hover:bg-slate-50"
+            )}
+          >
+            <AlertTriangle className="size-3.5" />
+            Overdue ({stats.overdue})
+          </button>
           {TAG_FILTERS.map((opt) => (
             <button
               key={opt.value}
@@ -359,9 +386,17 @@ export function ScaffoldingView({
                 {filtered.map((item) => {
                   const statusMeta = SCAFFOLD_STATUS_META[item.status];
                   const vol = calcScaffoldVolume(item.lengthM, item.widthM, item.heightM);
+                  const overdue = isScaffoldInspectionOverdue(item);
+                  const overdueDays = overdue ? getInspectionOverdueDays(item.nextInspectionDate) : 0;
 
                   return (
-                    <tr key={item.id} className="hover:bg-slate-50/80">
+                    <tr
+                      key={item.id}
+                      className={cn(
+                        "hover:bg-slate-50/80",
+                        overdue && "bg-red-50/40 hover:bg-red-50/70"
+                      )}
+                    >
                       <td className="whitespace-nowrap px-4 py-3.5 align-top">
                         <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-900">
                           {item.scaffoldCode}
@@ -433,9 +468,20 @@ export function ScaffoldingView({
                           <Calendar className="size-3 text-slate-400" />
                           <span>Last: {item.lastInspectionDate || "—"}</span>
                         </div>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
+                        <p
+                          className={cn(
+                            "mt-1 text-[11px]",
+                            overdue ? "font-semibold text-red-700" : "text-muted-foreground"
+                          )}
+                        >
                           Next: {item.nextInspectionDate || "—"}
                         </p>
+                        {overdue && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded border border-red-200 bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-800">
+                            <AlertTriangle className="size-2.5" />
+                            Overdue (+{overdueDays}h)
+                          </span>
+                        )}
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
@@ -483,6 +529,7 @@ export function ScaffoldingView({
           projectId={activeProject.id}
           scaffold={editing}
           defaultRequester={currentUserName}
+          inspectionCycleDays={inspectionCycleDays}
           onClose={() => setModalOpen(false)}
           onSuccess={() => {
             setFeedback({

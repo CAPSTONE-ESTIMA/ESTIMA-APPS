@@ -172,3 +172,49 @@ export interface ScaffoldItem {
 export function calcScaffoldVolume(lengthM: number, widthM: number, heightM: number) {
   return Number((lengthM * widthM * heightM).toFixed(2));
 }
+
+/**
+ * Computes next inspection date (YYYY-MM-DD) by adding `cycleDays` from project configuration
+ * to `lastInspectionDate` using UTC calendar arithmetic (SCRUM-55).
+ */
+export function computeNextInspectionDate(
+  lastInspectionDate: string | null | undefined,
+  cycleDays: number
+): string {
+  const raw = lastInspectionDate?.trim();
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return "";
+  const [y, m, d] = raw.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (Number.isNaN(dt.getTime())) return "";
+  const safeDays = Number.isFinite(cycleDays) && cycleDays > 0 ? Math.round(cycleDays) : 7;
+  dt.setUTCDate(dt.getUTCDate() + safeDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Returns true if a non-closed scaffold has passed its scheduled `nextInspectionDate` (SCRUM-55).
+ */
+export function isScaffoldInspectionOverdue(
+  item: { nextInspectionDate: string | null | undefined; status: ScaffoldStatus },
+  referenceDateIso?: string
+): boolean {
+  if (item.status === "closed") return false;
+  const next = item.nextInspectionDate?.trim();
+  if (!next || !/^\d{4}-\d{2}-\d{2}$/.test(next)) return false;
+  const today = referenceDateIso ?? new Date().toISOString().slice(0, 10);
+  return next < today;
+}
+
+export function getInspectionOverdueDays(
+  nextInspectionDate: string | null | undefined,
+  referenceDateIso?: string
+): number {
+  const next = nextInspectionDate?.trim();
+  if (!next || !/^\d{4}-\d{2}-\d{2}$/.test(next)) return 0;
+  const today = referenceDateIso ?? new Date().toISOString().slice(0, 10);
+  if (next >= today) return 0;
+  const [ny, nm, nd] = next.split("-").map(Number);
+  const [ty, tm, td] = today.split("-").map(Number);
+  const diffMs = Date.UTC(ty, tm - 1, td) - Date.UTC(ny, nm - 1, nd);
+  return Math.max(0, Math.round(diffMs / 86_400_000));
+}

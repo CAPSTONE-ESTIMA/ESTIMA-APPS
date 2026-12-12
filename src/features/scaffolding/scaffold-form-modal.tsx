@@ -11,6 +11,7 @@ import {
   SCAFFOLD_TAG_META,
   SCAFFOLD_TYPES,
   calcScaffoldVolume,
+  computeNextInspectionDate,
   scaffoldInputSchema,
   scaffoldStatusValues,
   scaffoldTagValues,
@@ -24,6 +25,7 @@ interface ScaffoldFormModalProps {
   projectId: string;
   scaffold?: ScaffoldItem | null;
   defaultRequester: string;
+  inspectionCycleDays: number;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -32,6 +34,7 @@ export function ScaffoldFormModal({
   projectId,
   scaffold,
   defaultRequester,
+  inspectionCycleDays,
   onClose,
   onSuccess,
 }: ScaffoldFormModalProps) {
@@ -383,7 +386,14 @@ export function ScaffoldFormModal({
                 id="scf-last-insp"
                 type="date"
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-foreground focus:border-blue-600 focus:bg-white focus:outline-none"
-                {...register("lastInspectionDate")}
+                {...register("lastInspectionDate", {
+                  onChange: (e) => {
+                    const computed = computeNextInspectionDate(e.target.value, inspectionCycleDays);
+                    if (computed) {
+                      setValue("nextInspectionDate", computed);
+                    }
+                  },
+                })}
               />
             </div>
             <div>
@@ -396,6 +406,9 @@ export function ScaffoldFormModal({
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-foreground focus:border-blue-600 focus:bg-white focus:outline-none"
                 {...register("nextInspectionDate")}
               />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Otomatis +{inspectionCycleDays} hari dari Last Inspection (siklus proyek).
+              </p>
             </div>
           </div>
 
