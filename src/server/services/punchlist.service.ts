@@ -7,6 +7,7 @@ import {
   updatePunchRecord,
   updatePunchStatusRecord,
 } from "@/server/repositories/punchlist.repository";
+import { punchOverdueDays, todayInTimeZone } from "@/lib/punch-rules";
 import {
   punchInputSchema,
   type PunchInput,
@@ -19,8 +20,11 @@ const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor", "ins
 export async function listProjectPunchItems(projectId: string): Promise<PunchItemRecord[]> {
   await requireProjectAccess(projectId);
   const rows = await listPunchByProject(projectId);
+  const today = todayInTimeZone();
   return rows.map((row) => ({
     ...row,
+    overdue: punchOverdueDays(row, today) > 0,
+    daysOverdue: punchOverdueDays(row, today),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }));

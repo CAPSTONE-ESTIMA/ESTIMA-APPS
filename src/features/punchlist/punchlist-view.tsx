@@ -45,17 +45,16 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState<"all" | PunchCategory>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | PunchStatus>("all");
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PunchItemRecord | null>(null);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const todayIso = new Date().toISOString().slice(0, 10);
-
   const stats = useMemo(() => {
     const open = items.filter((i) => i.status !== "closed").length;
     const catAOpen = items.filter((i) => i.category === "cat_a" && i.status !== "closed").length;
-    const overdue = items.filter((i) => i.status !== "closed" && i.dueDate < todayIso).length;
+    const overdue = items.filter((i) => i.overdue).length;
     const closed = items.filter((i) => i.status === "closed").length;
 
     return {
@@ -65,13 +64,14 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
       overdue,
       closed,
     };
-  }, [items, todayIso]);
+  }, [items]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((i) => {
       if (catFilter !== "all" && i.category !== catFilter) return false;
       if (statusFilter !== "all" && i.status !== statusFilter) return false;
+      if (overdueOnly && !i.overdue) return false;
       if (!q) return true;
       return (
         i.punchCode.toLowerCase().includes(q) ||
@@ -81,7 +81,7 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
         i.picName.toLowerCase().includes(q)
       );
     });
-  }, [items, search, catFilter, statusFilter]);
+  }, [items, search, catFilter, statusFilter, overdueOnly]);
 
   if (!activeProject) {
     return (
@@ -298,6 +298,18 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={overdueOnly}
+            data-testid="punch-overdue-filter"
+            onClick={() => setOverdueOnly((v) => !v)}
+            className={cn(
+              "rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
+              overdueOnly ? "border-red-600 bg-red-600 text-white" : "border-red-200 bg-white text-red-700 hover:bg-red-50"
+            )}
+          >
+            Overdue saja ({stats.overdue})
+          </button>
           {CAT_FILTERS.map((opt) => (
             <button
               key={opt.value}
@@ -348,6 +360,7 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
               setSearch("");
               setCatFilter("all");
               setStatusFilter("all");
+              setOverdueOnly(false);
             }}
             className="mt-2 text-xs font-medium text-blue-700 hover:underline"
           >
@@ -372,7 +385,7 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
                   const catMeta = PUNCH_CATEGORY_META[item.category];
                   const prioMeta = PUNCH_PRIORITY_META[item.priority];
                   const statusMeta = PUNCH_STATUS_META[item.status];
-                  const isOverdue = item.status !== "closed" && item.dueDate < todayIso;
+                  const isOverdue = item.overdue;
 
                   return (
                     <tr
@@ -430,6 +443,14 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
                           )}
                           Due: {item.dueDate}
                         </p>
+                        {isOverdue && (
+                          <span
+                            data-testid={`punch-overdue-${item.punchCode}`}
+                            className="mt-1 inline-flex rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-700"
+                          >
+                            Overdue {item.daysOverdue} hari
+                          </span>
+                        )}
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 align-top">
