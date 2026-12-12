@@ -25,17 +25,20 @@ import {
   type WbsNodeRecord,
   type WorkItemRecord,
   type WorkItemStatus,
+  type LinkedFieldRecord,
 } from "./schema";
 import {
   createWorkItemAction,
   deleteWorkItemAction,
   updateWorkItemAction,
 } from "./actions";
+import { LinkedFieldList } from "./linked-field-list";
 
 interface WorkItemsPanelProps {
   activeProject: ProjectSummary;
   nodes: WbsNodeRecord[];
   workItems: WorkItemRecord[];
+  fieldLinks: LinkedFieldRecord[];
   canWrite: boolean;
   onFeedback: (fb: { type: "success" | "error"; text: string } | null) => void;
 }
@@ -44,10 +47,20 @@ export function WorkItemsPanel({
   activeProject,
   nodes,
   workItems,
+  fieldLinks,
   canWrite,
   onFeedback,
 }: WorkItemsPanelProps) {
   const router = useRouter();
+  const linksByItem = useMemo(() => {
+    const map = new Map<string, LinkedFieldRecord[]>();
+    for (const link of fieldLinks) {
+      const bucket = map.get(link.workItemId) ?? [];
+      bucket.push(link);
+      map.set(link.workItemId, bucket);
+    }
+    return map;
+  }, [fieldLinks]);
   const [isPending, startTransition] = useTransition();
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -535,6 +548,7 @@ export function WorkItemsPanel({
                           <p className="mt-0.5 text-[11px] text-muted-foreground">
                             {WBS_DISCIPLINE_LABELS[item.discipline]}
                           </p>
+                          <LinkedFieldList records={linksByItem.get(item.id) ?? []} />
                         </td>
 
                         <td className="whitespace-nowrap px-4 py-3 align-top">

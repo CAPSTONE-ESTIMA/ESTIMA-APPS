@@ -18,10 +18,13 @@ import {
   type InsulationWorkItem,
 } from "./schema";
 import { createInsulationAction, updateInsulationAction } from "./actions";
+import { WorkItemSelect } from "@/features/wbs/work-item-select";
+import type { WorkItemOption } from "@/features/wbs/schema";
 
 interface InsulationFormModalProps {
   projectId: string;
   item?: InsulationWorkItem | null;
+  workItems: WorkItemOption[];
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -29,6 +32,7 @@ interface InsulationFormModalProps {
 export function InsulationFormModal({
   projectId,
   item,
+  workItems,
   onClose,
   onSuccess,
 }: InsulationFormModalProps) {
@@ -59,6 +63,7 @@ export function InsulationFormModal({
           status: item.status,
           progressPercent: item.progressPercent,
           notes: item.notes ?? "",
+          workItemId: item.workItemId ?? "",
         }
       : {
           workCode: "",
@@ -75,6 +80,7 @@ export function InsulationFormModal({
           status: "not_started",
           progressPercent: 0,
           notes: "",
+          workItemId: "",
         },
   });
 
@@ -354,6 +360,13 @@ export function InsulationFormModal({
               )}
             </div>
           </div>
+
+          <WorkItemSelect
+            id="ins-work-item"
+            options={workItems}
+            registration={register("workItemId")}
+            preferredDiscipline="insulation"
+          />
 
           <div>
             <label htmlFor="ins-notes" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-700">

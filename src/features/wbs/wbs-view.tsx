@@ -31,6 +31,7 @@ import {
   type WbsNodeRecord,
   type WbsNodeType,
   type WorkItemRecord,
+  type LinkedFieldRecord,
 } from "./schema";
 import {
   createWbsNodeAction,
@@ -43,6 +44,7 @@ interface WbsViewProps {
   activeProject: ProjectSummary | null;
   nodes: WbsNodeRecord[];
   workItems: WorkItemRecord[];
+  fieldLinks: LinkedFieldRecord[];
 }
 
 interface FlattenedWbsNode {
@@ -111,7 +113,7 @@ function collectDescendantIds(nodes: WbsNodeRecord[], rootId: string): Set<strin
   return result;
 }
 
-export function WbsView({ activeProject, nodes, workItems }: WbsViewProps) {
+export function WbsView({ activeProject, nodes, workItems, fieldLinks }: WbsViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [activeTab, setActiveTab] = useState<"nodes" | "items">("nodes");
@@ -391,6 +393,7 @@ export function WbsView({ activeProject, nodes, workItems }: WbsViewProps) {
           activeProject={activeProject}
           nodes={nodes}
           workItems={workItems}
+          fieldLinks={fieldLinks}
           canWrite={canWrite}
           onFeedback={setFeedback}
         />

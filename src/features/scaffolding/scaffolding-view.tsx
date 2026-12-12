@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ProjectSummary } from "@/features/project/schema";
+import type { WorkItemOption } from "@/features/wbs/schema";
 import {
   SCAFFOLD_STATUS_META,
   SCAFFOLD_TAG_META,
@@ -38,6 +39,7 @@ interface ScaffoldingViewProps {
   scaffolds: ScaffoldItem[];
   currentUserName: string;
   inspectionCycleDays: number;
+  workItems: WorkItemOption[];
 }
 
 const TAG_FILTERS: { value: "all" | ScaffoldTagStatus; label: string }[] = [
@@ -53,8 +55,10 @@ export function ScaffoldingView({
   scaffolds,
   currentUserName,
   inspectionCycleDays,
+  workItems,
 }: ScaffoldingViewProps) {
   const router = useRouter();
+  const workItemCodes = useMemo(() => new Map(workItems.map((w) => [w.id, w.itemCode])), [workItems]);
   const [search, setSearch] = useState("");
   const [tagFilter, setTagFilter] = useState<"all" | ScaffoldTagStatus>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | ScaffoldStatus>("all");
@@ -404,6 +408,16 @@ export function ScaffoldingView({
                         <p className="mt-1.5 text-[11px] text-muted-foreground">
                           Req: {item.requester}
                         </p>
+                        {item.workItemId && workItemCodes.get(item.workItemId) && (
+                          <p className="mt-1.5">
+                            <span
+                              title="Work Item WBS terkait"
+                              className="inline-flex items-center rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700"
+                            >
+                              WI {workItemCodes.get(item.workItemId)}
+                            </span>
+                          </p>
+                        )}
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
@@ -530,6 +544,7 @@ export function ScaffoldingView({
           scaffold={editing}
           defaultRequester={currentUserName}
           inspectionCycleDays={inspectionCycleDays}
+          workItems={workItems}
           onClose={() => setModalOpen(false)}
           onSuccess={() => {
             setFeedback({

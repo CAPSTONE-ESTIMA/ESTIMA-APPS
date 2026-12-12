@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalWorkItemIdSchema } from "@/features/wbs/schema";
 
 export const insulationTypeValues = [
   "hot",
@@ -131,6 +132,8 @@ export const insulationInputSchema = z.object({
   status: z.enum(insulationStatusValues),
   progressPercent: z.number().int().min(0).max(100),
   notes: z.string().trim().max(500).optional().or(z.literal("")),
+  /** Optional link to a contract Work Item (SCRUM-58). */
+  workItemId: optionalWorkItemIdSchema,
 });
 
 export type InsulationInput = z.infer<typeof insulationInputSchema>;
@@ -172,6 +175,7 @@ export interface InsulationWorkItem {
   status: InsulationStatus;
   progressPercent: number;
   notes: string | null;
+  workItemId: string | null;
   createdAt: string;
   updatedAt: string;
 }

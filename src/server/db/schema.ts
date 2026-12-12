@@ -10,6 +10,7 @@ import {
   integer,
   bigint,
   doublePrecision,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("users", {
@@ -172,6 +173,8 @@ export const scaffolds = pgTable(
     lastInspectionDate: text("last_inspection_date"),
     nextInspectionDate: text("next_inspection_date"),
     notes: text("notes"),
+    /** Optional link to a contract Work Item (SCRUM-58). */
+    workItemId: text("work_item_id").references((): AnyPgColumn => workItems.id, { onDelete: "set null" }),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -179,6 +182,7 @@ export const scaffolds = pgTable(
   (t) => [
     uniqueIndex("scaffolds_project_code_uq").on(t.projectId, t.scaffoldCode),
     index("scaffolds_project_status_idx").on(t.projectId, t.status),
+    index("scaffolds_work_item_idx").on(t.workItemId),
   ]
 );
 
@@ -224,6 +228,8 @@ export const insulationWorks = pgTable(
       .default("not_started"),
     progressPercent: integer("progress_percent").notNull().default(0),
     notes: text("notes"),
+    /** Optional link to a contract Work Item (SCRUM-58). */
+    workItemId: text("work_item_id").references((): AnyPgColumn => workItems.id, { onDelete: "set null" }),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -231,6 +237,7 @@ export const insulationWorks = pgTable(
   (t) => [
     uniqueIndex("insulation_project_code_uq").on(t.projectId, t.workCode),
     index("insulation_project_status_idx").on(t.projectId, t.status),
+    index("insulation_work_item_idx").on(t.workItemId),
   ]
 );
 

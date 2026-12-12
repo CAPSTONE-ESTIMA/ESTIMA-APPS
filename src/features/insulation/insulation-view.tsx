@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ProjectSummary } from "@/features/project/schema";
+import type { WorkItemOption } from "@/features/wbs/schema";
 import {
   INSULATION_STATUS_META,
   INSULATION_TYPE_META,
@@ -31,6 +32,7 @@ import { InsulationFormModal } from "./insulation-form-modal";
 interface InsulationViewProps {
   activeProject: ProjectSummary | null;
   items: InsulationWorkItem[];
+  workItems: WorkItemOption[];
 }
 
 const TYPE_FILTERS: { value: "all" | InsulationType; label: string }[] = [
@@ -42,8 +44,9 @@ const TYPE_FILTERS: { value: "all" | InsulationType; label: string }[] = [
   { value: "personnel_protection", label: "PP" },
 ];
 
-export function InsulationView({ activeProject, items }: InsulationViewProps) {
+export function InsulationView({ activeProject, items, workItems }: InsulationViewProps) {
   const router = useRouter();
+  const workItemCodes = useMemo(() => new Map(workItems.map((w) => [w.id, w.itemCode])), [workItems]);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | InsulationType>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | InsulationStatus>("all");
@@ -424,6 +427,16 @@ export function InsulationView({ activeProject, items }: InsulationViewProps) {
                         <p className="mt-1.5 font-mono text-[11px] text-muted-foreground">
                           {item.workPackage}
                         </p>
+                        {item.workItemId && workItemCodes.get(item.workItemId) && (
+                          <p className="mt-1.5">
+                            <span
+                              title="Work Item WBS terkait"
+                              className="inline-flex items-center rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700"
+                            >
+                              WI {workItemCodes.get(item.workItemId)}
+                            </span>
+                          </p>
+                        )}
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
@@ -555,6 +568,7 @@ export function InsulationView({ activeProject, items }: InsulationViewProps) {
           key={editing?.id ?? "new-insulation"}
           projectId={activeProject.id}
           item={editing}
+          workItems={workItems}
           onClose={() => setModalOpen(false)}
           onSuccess={() => {
             setFeedback({

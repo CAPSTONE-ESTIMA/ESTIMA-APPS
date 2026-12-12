@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { wbsNodes, workItems } from "@/server/db/schema";
+import { insulationWorks, scaffolds, wbsNodes, workItems } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
 import type { ParsedWbsNodeInput, ParsedWorkItemInput } from "@/features/wbs/schema";
 
@@ -463,4 +463,60 @@ export async function deleteWorkItemRecord(projectId: string, itemId: string, ac
 
     return existing;
   });
+}
+
+type WorkItemLookupExecutor = Pick<ReturnType<typeof getDb>, "select">;
+
+/**
+ * Resolves an optional Work Item link for field modules (SCRUM-58). Returns null when no link
+ * is requested and throws when the id does not belong to the same project.
+ */
+export async function resolveWorkItemLink(
+  executor: WorkItemLookupExecutor,
+  projectId: string,
+  workItemId: string | null | undefined
+) {
+  const id = workItemId?.trim();
+  if (!id) return null;
+  const [found] = await executor
+    .select({ id: workItems.id, itemCode: workItems.itemCode })
+    .from(workItems)
+    .where(and(eq(workItems.id, id), eq(workItems.projectId, projectId)))
+    .limit(1);
+  if (!found) {
+    throw new Error("Validasi gagal: Work Item tidak ditemukan atau berasal dari proyek yang berbeda.");
+  }
+  return found;
+}
+
+/** Scaffold units and insulation items that are linked to a Work Item in this project. */
+export async function listFieldLinksByProject(projectId: string) {
+  const db = getDb();
+  const [scaffoldRows, insulationRows] = await Promise.all([
+    db
+      .select({
+        id: scaffolds.id,
+        workItemId: scaffolds.workItemId,
+        code: scaffolds.scaffoldCode,
+        area: scaffolds.area,
+        location: scaffolds.location,
+        status: scaffolds.status,
+      })
+      .from(scaffolds)
+      .where(and(eq(scaffolds.projectId, projectId), isNotNull(scaffolds.workItemId)))
+      .orderBy(asc(scaffolds.scaffoldCode)),
+    db
+      .select({
+        id: insulationWorks.id,
+        workItemId: insulationWorks.workItemId,
+        code: insulationWorks.workCode,
+        equipmentOrLine: insulationWorks.equipmentOrLine,
+        status: insulationWorks.status,
+        progressPercent: insulationWorks.progressPercent,
+      })
+      .from(insulationWorks)
+      .where(and(eq(insulationWorks.projectId, projectId), isNotNull(insulationWorks.workItemId)))
+      .orderBy(asc(insulationWorks.workCode)),
+  ]);
+  return { scaffoldRows, insulationRows };
 }
