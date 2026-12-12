@@ -20,6 +20,12 @@ test("default configuration covers 3 groups and exactly 9 core modules", () => {
     overrunPolicy: "warn_and_classify",
     progressApproverRole: "project_control",
     requireEvidenceForProgress: true,
+    insulationSurface: {
+      fittingFactorSmall: 1.5,
+      fittingFactorLarge: 1.35,
+      fittingThresholdInch: 6,
+      valveFactor: 2,
+    },
   });
   assert.deepEqual(config.costBasis, { manpowerHourlyRate: null, materialDefaultUnitRate: null });
 });

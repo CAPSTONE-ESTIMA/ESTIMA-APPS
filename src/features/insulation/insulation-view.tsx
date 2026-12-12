@@ -27,12 +27,23 @@ import {
   type InsulationWorkItem,
 } from "./schema";
 import { deleteInsulationAction, updateInsulationStatusAction } from "./actions";
+import {
+  EQUIPMENT_CATEGORY_META,
+  INSULATION_GROUP_META,
+  contractSurfaceM2,
+  groupInsulationRows,
+  insulationRowCode,
+  needsSurfaceData,
+  surfaceFactor,
+  type SurfaceRule,
+} from "@/lib/insulation-surface";
 import { InsulationFormModal } from "./insulation-form-modal";
 
 interface InsulationViewProps {
   activeProject: ProjectSummary | null;
   items: InsulationWorkItem[];
   workItems: WorkItemOption[];
+  surfaceRule: SurfaceRule;
 }
 
 const TYPE_FILTERS: { value: "all" | InsulationType; label: string }[] = [
@@ -42,9 +53,12 @@ const TYPE_FILTERS: { value: "all" | InsulationType; label: string }[] = [
   { value: "cryogenic", label: "Cryogenic" },
   { value: "acoustic", label: "Acoustic" },
   { value: "personnel_protection", label: "PP" },
+  { value: "heat_tracing", label: "Tracing" },
 ];
 
-export function InsulationView({ activeProject, items, workItems }: InsulationViewProps) {
+const m2Format = (value: number) => value.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function InsulationView({ activeProject, items, workItems, surfaceRule }: InsulationViewProps) {
   const router = useRouter();
   const workItemCodes = useMemo(() => new Map(workItems.map((w) => [w.id, w.itemCode])), [workItems]);
   const [search, setSearch] = useState("");
@@ -54,6 +68,8 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
   const [editing, setEditing] = useState<InsulationWorkItem | null>(null);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [grouped, setGrouped] = useState(false);
+  const m2Of = useMemo(() => (item: InsulationWorkItem) => contractSurfaceM2(item, surfaceRule), [surfaceRule]);
 
   const stats = useMemo(() => {
     const total = items.length;
@@ -61,9 +77,9 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
       total > 0
         ? Math.round(items.reduce((sum, i) => sum + i.progressPercent, 0) / total)
         : 0;
-    const totalM2 = items
-      .filter((i) => i.unit === "m2")
-      .reduce((sum, i) => sum + i.quantity, 0);
+    // SCRUM-85: total M² kontrak from the surface formula; rows that cannot be converted are counted separately.
+    const totalM2 = items.reduce((sum, i) => sum + (m2Of(i) ?? 0), 0);
+    const incomplete = items.filter((i) => needsSurfaceData(i)).length;
     const qcPending = items.filter((i) => i.status === "qc_inspection").length;
     const punchList = items.filter((i) => i.status === "punch_list").length;
     const completed = items.filter((i) => i.status === "completed").length;
@@ -71,12 +87,13 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
     return {
       total,
       avgProgress,
-      totalM2: Number(totalM2.toFixed(1)),
+      totalM2: Number(totalM2.toFixed(2)),
+      incomplete,
       qcPending,
       punchList,
       completed,
     };
-  }, [items]);
+  }, [items, m2Of]);
 
   const stageSummary = useMemo(() => summarizeInsulationStages(items), [items]);
 
@@ -204,8 +221,13 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
           </h2>
           <p className="mt-3 font-mono text-3xl font-semibold text-foreground">{stats.total}</p>
           <p className="mt-2 font-mono text-xs text-muted-foreground">
-            {stats.totalM2 > 0 ? `${stats.totalM2.toLocaleString("id-ID")} m² terregister` : "Line & equipment terdaftar"}
+            {stats.totalM2 > 0 ? `${m2Format(stats.totalM2)} m² kontrak (luas permukaan)` : "Line & equipment terdaftar"}
           </p>
+          {stats.incomplete > 0 && (
+            <p className="mt-1 text-[11px] font-medium text-amber-700">
+              {stats.incomplete} item perlu dilengkapi (kategori / ukuran pipa)
+            </p>
+          )}
         </section>
 
         <section className="rounded-md border border-blue-200 bg-white p-5">
@@ -342,6 +364,19 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={grouped}
+            onClick={() => setGrouped((g) => !g)}
+            className={cn(
+              "rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
+              grouped
+                ? "border-indigo-600 bg-indigo-600 text-white"
+                : "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+            )}
+          >
+            {grouped ? "Tampilan daftar" : "Kelompokkan + subtotal M²"}
+          </button>
           {TYPE_FILTERS.map((opt) => (
             <button
               key={opt.value}
@@ -398,6 +433,8 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
             Reset semua filter
           </button>
         </section>
+      ) : grouped ? (
+        <GroupedRegister items={filtered} m2Of={m2Of} surfaceRule={surfaceRule} />
       ) : (
         <div className="overflow-hidden rounded-md border border-border bg-white">
           <div className="overflow-x-auto">
@@ -407,7 +444,7 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
                   <th className="px-4 py-3">Work Code &amp; WP</th>
                   <th className="px-4 py-3">Equipment / Line &amp; Area</th>
                   <th className="px-4 py-3">Spec &amp; Cladding</th>
-                  <th className="px-4 py-3">Qty</th>
+                  <th className="px-4 py-3">Qty &amp; Luas (M²)</th>
                   <th className="px-4 py-3">Progress</th>
                   <th className="px-4 py-3">Stage</th>
                   <th className="px-4 py-3 text-right">Aksi</th>
@@ -447,6 +484,13 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
                         {item.dimension && (
                           <p className="mt-0.5 text-[11px] text-slate-500">{item.dimension}</p>
                         )}
+                        {item.equipmentCategory && (
+                          <p className="mt-0.5 text-[11px] text-slate-600">
+                            {EQUIPMENT_CATEGORY_META[item.equipmentCategory].label}
+                            {item.pipeSizeInch ? ` · ${item.pipeSizeInch} (OD ${item.pipeOdMm ?? "?"} mm)` : ""}
+                            {item.itemCount !== null ? ` · ${item.itemCount} ea` : ""}
+                          </p>
+                        )}
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
@@ -467,8 +511,11 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
                         <p className="mt-0.5 text-[11px] text-muted-foreground">{item.claddingType}</p>
                       </td>
 
-                      <td className="whitespace-nowrap px-4 py-3.5 align-top font-mono text-xs font-semibold text-foreground">
-                        {item.quantity.toLocaleString("id-ID")} {INSULATION_UNIT_LABELS[item.unit]}
+                      <td className="whitespace-nowrap px-4 py-3.5 align-top font-mono text-xs">
+                        <p className="font-semibold text-foreground">
+                          {item.quantity.toLocaleString("id-ID")} {INSULATION_UNIT_LABELS[item.unit]}
+                        </p>
+                        <SurfaceCell item={item} surfaceRule={surfaceRule} />
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 align-top">
@@ -569,6 +616,7 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
           projectId={activeProject.id}
           item={editing}
           workItems={workItems}
+          surfaceRule={surfaceRule}
           onClose={() => setModalOpen(false)}
           onSuccess={() => {
             setFeedback({
@@ -582,5 +630,155 @@ export function InsulationView({ activeProject, items, workItems }: InsulationVi
         />
       )}
     </div>
+  );
+}
+
+/** Faktor luas & total M², or a "perlu dilengkapi" flag for rows that cannot be converted (SCRUM-85). */
+function SurfaceCell({ item, surfaceRule }: { item: InsulationWorkItem; surfaceRule: SurfaceRule }) {
+  if (needsSurfaceData(item)) {
+    return (
+      <span
+        title="Isi kategori item (dan ukuran pipa / OD untuk pipa, fitting, valve) agar bisa dihitung ke M²."
+        className="mt-1 inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-amber-800"
+      >
+        Perlu dilengkapi
+      </span>
+    );
+  }
+  const factor = surfaceFactor(item, surfaceRule);
+  const total = contractSurfaceM2(item, surfaceRule);
+  return (
+    <p className="mt-1 text-[11px] text-muted-foreground">
+      × {factor?.toFixed(2)} = <span className="font-semibold text-emerald-700">{m2Format(total ?? 0)} m²</span>
+    </p>
+  );
+}
+
+/** Register grouped by kelompok (Hot / PP / Tracing …) then sub-kategori, with M² subtotals (SCRUM-85). */
+function GroupedRegister({
+  items,
+  m2Of,
+  surfaceRule,
+}: {
+  items: InsulationWorkItem[];
+  m2Of: (item: InsulationWorkItem) => number | null;
+  surfaceRule: SurfaceRule;
+}) {
+  const groups = groupInsulationRows(items, m2Of);
+  const grandTotal = groups.reduce((sum, g) => sum + g.subtotalM2, 0);
+
+  return (
+    <div className="overflow-hidden rounded-md border border-border bg-white">
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left text-sm" aria-label="Register insulasi per kelompok">
+          <thead>
+            <tr className="border-b border-border bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <th className="px-4 py-3">Kode</th>
+              <th className="px-4 py-3">Tag / Deskripsi</th>
+              <th className="px-4 py-3">Pipe Size</th>
+              <th className="px-4 py-3 text-right">Thk (mm)</th>
+              <th className="px-4 py-3 text-right">Qty</th>
+              <th className="px-4 py-3 text-right">Faktor / unit</th>
+              <th className="px-4 py-3 text-right">Total M²</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((group, gi) => (
+              <GroupRows key={group.group} index={gi} group={group} m2Of={m2Of} surfaceRule={surfaceRule} />
+            ))}
+            <tr className="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+              <td className="px-4 py-3" colSpan={6}>
+                GRAND TOTAL
+              </td>
+              <td className="px-4 py-3 text-right font-mono">{m2Format(grandTotal)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function GroupRows({
+  index,
+  group,
+  m2Of,
+  surfaceRule,
+}: {
+  index: number;
+  group: ReturnType<typeof groupInsulationRows<InsulationWorkItem>>[number];
+  m2Of: (item: InsulationWorkItem) => number | null;
+  surfaceRule: SurfaceRule;
+}) {
+  return (
+    <>
+      <tr className="border-t border-border bg-indigo-50/60">
+        <td className="px-4 py-2.5 font-mono text-xs font-semibold text-indigo-800">II.{index + 1}</td>
+        <td className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-indigo-900" colSpan={5}>
+          {INSULATION_GROUP_META[group.group].sheetLabel}
+        </td>
+        <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-indigo-900">
+          {m2Format(group.subtotalM2)}
+        </td>
+      </tr>
+      {group.categories.map((cat) => (
+        <CategoryRows key={cat.category} cat={cat} m2Of={m2Of} surfaceRule={surfaceRule} />
+      ))}
+    </>
+  );
+}
+
+function CategoryRows({
+  cat,
+  m2Of,
+  surfaceRule,
+}: {
+  cat: { category: keyof typeof EQUIPMENT_CATEGORY_META; rows: InsulationWorkItem[]; subtotalM2: number };
+  m2Of: (item: InsulationWorkItem) => number | null;
+  surfaceRule: SurfaceRule;
+}) {
+  return (
+    <>
+      <tr className="border-t border-border bg-slate-50">
+        <td />
+        <td className="px-4 py-2 text-xs font-semibold uppercase text-slate-700" colSpan={5}>
+          {EQUIPMENT_CATEGORY_META[cat.category].sheetLabel}
+        </td>
+        <td className="px-4 py-2 text-right font-mono text-xs font-semibold text-slate-700">
+          {m2Format(cat.subtotalM2)}
+        </td>
+      </tr>
+      {cat.rows.map((item) => {
+        const total = m2Of(item);
+        const factor = surfaceFactor(item, surfaceRule);
+        return (
+          <tr key={item.id} className="border-t border-border/60 hover:bg-slate-50/80">
+            <td className="px-4 py-2 font-mono text-xs text-slate-600">
+              {insulationRowCode(item.insulationType, item.equipmentCategory)}
+            </td>
+            <td className="px-4 py-2 text-xs">
+              <span className="font-mono font-semibold text-foreground">{item.equipmentOrLine}</span>
+              <span className="ml-2 text-muted-foreground">{item.workCode}</span>
+              {needsSurfaceData(item) && (
+                <span className="ml-2 inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                  Perlu dilengkapi
+                </span>
+              )}
+            </td>
+            <td className="px-4 py-2 font-mono text-xs">
+              {item.pipeSizeInch ? `${item.pipeSizeInch} / ${item.pipeOdMm ?? "?"} mm` : "—"}
+            </td>
+            <td className="px-4 py-2 text-right font-mono text-xs">{item.thicknessMm}</td>
+            <td className="px-4 py-2 text-right font-mono text-xs">
+              {item.quantity.toLocaleString("id-ID")} {INSULATION_UNIT_LABELS[item.unit]}
+            </td>
+            <td className="px-4 py-2 text-right font-mono text-xs">{factor === null ? "—" : factor.toFixed(2)}</td>
+            <td className="px-4 py-2 text-right font-mono text-xs font-semibold">
+              {total === null ? "—" : m2Format(total)}
+            </td>
+          </tr>
+        );
+      })}
+    </>
   );
 }

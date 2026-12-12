@@ -7,6 +7,9 @@ import {
   updateInsulationRecord,
   updateInsulationStatusRecord,
 } from "@/server/repositories/insulation.repository";
+import { findProjectConfiguration } from "@/server/repositories/progress.repository";
+import { normalizeProjectConfig } from "@/features/project/schema";
+import type { SurfaceRule } from "@/lib/insulation-surface";
 import {
   INSULATION_STATUS_META,
   insulationInputSchema,
@@ -16,6 +19,12 @@ import {
 } from "@/features/insulation/schema";
 
 const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor", "inspector"] as const;
+
+/** Faktor luas insulasi proyek (calculation rule, SCRUM-44/85). */
+export async function getProjectSurfaceRule(projectId: string): Promise<SurfaceRule> {
+  const configuration = await findProjectConfiguration(projectId);
+  return normalizeProjectConfig(configuration).calculationRule.insulationSurface;
+}
 
 export async function listProjectInsulationWorks(projectId: string): Promise<InsulationWorkItem[]> {
   await requireProjectAccess(projectId);
@@ -30,7 +39,7 @@ export async function listProjectInsulationWorks(projectId: string): Promise<Ins
 export async function createInsulationWork(projectId: string, rawInput: InsulationInput) {
   const { session } = await requireProjectAccess(projectId, [...WRITE_ROLES]);
   const parsed = insulationInputSchema.parse(rawInput);
-  return createInsulationRecord(projectId, session.user.id, parsed);
+  return createInsulationRecord(projectId, session.user.id, parsed, await getProjectSurfaceRule(projectId));
 }
 
 export async function updateInsulationWork(
@@ -40,7 +49,7 @@ export async function updateInsulationWork(
 ) {
   const { session } = await requireProjectAccess(projectId, [...WRITE_ROLES]);
   const parsed = insulationInputSchema.parse(rawInput);
-  return updateInsulationRecord(projectId, workId, session.user.id, parsed);
+  return updateInsulationRecord(projectId, workId, session.user.id, parsed, await getProjectSurfaceRule(projectId));
 }
 
 export async function updateInsulationStatus(

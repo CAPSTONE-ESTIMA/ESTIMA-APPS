@@ -519,6 +519,52 @@ export function ProjectDetailView({
                 />
                 <span>Wajib melampirkan tautan foto/dokumen evidence saat pengajuan progress (UC-07 A-2)</span>
               </label>
+
+              {/* Insulation surface factors (SCRUM-85) */}
+              <div className="rounded border border-slate-200 bg-white p-3">
+                <p className="text-[11px] font-semibold uppercase text-slate-700">
+                  Faktor Luas Permukaan Insulasi (M²)
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Pipe = π × (OD + 2×tebal) / 1000. Fitting dan valve dikalikan faktor di bawah (default template client: 1,5 / 1,35 / 2).
+                </p>
+                <div className="mt-2 grid gap-3 sm:grid-cols-4">
+                  {(
+                    [
+                      ["fittingFactorSmall", "Fitting ≤ batas (×)", 0.01],
+                      ["fittingFactorLarge", "Fitting > batas (×)", 0.01],
+                      ["fittingThresholdInch", "Batas ukuran (inch)", 0.5],
+                      ["valveFactor", "Valve (×)", 0.01],
+                    ] as const
+                  ).map(([key, label, step]) => (
+                    <div key={key}>
+                      <label htmlFor={`surface-${key}`} className="mb-1 block text-[11px] font-semibold uppercase text-slate-700">
+                        {label}
+                      </label>
+                      <input
+                        id={`surface-${key}`}
+                        type="number"
+                        step={step}
+                        min={key === "fittingThresholdInch" ? 0.5 : 0.1}
+                        disabled={!canManage || isPending}
+                        value={config.calculationRule.insulationSurface[key]}
+                        onChange={(e) => {
+                          const value = Number(e.target.value);
+                          if (!Number.isFinite(value) || value <= 0) return;
+                          setConfig((prev) => ({
+                            ...prev,
+                            calculationRule: {
+                              ...prev.calculationRule,
+                              insulationSurface: { ...prev.calculationRule.insulationSurface, [key]: value },
+                            },
+                          }));
+                        }}
+                        className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* Optional Resource Cost Basis (UC-18) */}

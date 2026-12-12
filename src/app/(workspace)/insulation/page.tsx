@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
-import { listProjectInsulationWorks } from "@/server/services/insulation.service";
+import { getProjectSurfaceRule, listProjectInsulationWorks } from "@/server/services/insulation.service";
+import { DEFAULT_SURFACE_RULE } from "@/lib/insulation-surface";
 import { listWorkItemOptions } from "@/server/services/wbs.service";
 import { InsulationView } from "@/features/insulation/insulation-view";
 
@@ -15,9 +16,15 @@ export default async function InsulationPage() {
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
-  const [items, workItems] = activeProject
-    ? await Promise.all([listProjectInsulationWorks(activeProject.id), listWorkItemOptions(activeProject.id)])
-    : [[], []];
+  const [items, workItems, surfaceRule] = activeProject
+    ? await Promise.all([
+        listProjectInsulationWorks(activeProject.id),
+        listWorkItemOptions(activeProject.id),
+        getProjectSurfaceRule(activeProject.id),
+      ])
+    : [[], [], DEFAULT_SURFACE_RULE];
 
-  return <InsulationView activeProject={activeProject} items={items} workItems={workItems} />;
+  return (
+    <InsulationView activeProject={activeProject} items={items} workItems={workItems} surfaceRule={surfaceRule} />
+  );
 }

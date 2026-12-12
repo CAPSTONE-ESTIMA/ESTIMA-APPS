@@ -200,7 +200,7 @@ export const insulationWorks = pgTable(
     workPackage: text("work_package").notNull(),
     equipmentOrLine: text("equipment_or_line").notNull(),
     insulationType: text("insulation_type", {
-      enum: ["hot", "cold", "cryogenic", "acoustic", "personnel_protection"],
+      enum: ["hot", "cold", "cryogenic", "acoustic", "personnel_protection", "heat_tracing"],
     })
       .notNull()
       .default("hot"),
@@ -208,6 +208,31 @@ export const insulationWorks = pgTable(
     thicknessMm: integer("thickness_mm").notNull(),
     claddingType: text("cladding_type").notNull(),
     dimension: text("dimension"),
+    /** Sub-kategori template client (SCRUM-85); null = data lama, "perlu dilengkapi". */
+    equipmentCategory: text("equipment_category", {
+      enum: [
+        "storage_tank",
+        "vessel",
+        "filter",
+        "pumps",
+        "reactor",
+        "process_package",
+        "blower",
+        "kettles",
+        "piping",
+        "fittings",
+        "valves",
+        "tubing",
+        "accessories",
+        "other",
+      ],
+    }),
+    /** Nominal pipe size as written on the sheet, e.g. `3/4"` (SCRUM-85). */
+    pipeSizeInch: text("pipe_size_inch"),
+    /** Pipe OD in mm used by the surface-area formula (SCRUM-85). */
+    pipeOdMm: doublePrecision("pipe_od_mm"),
+    /** Jumlah item/ea (kolom ITEM di template, SCRUM-85). */
+    itemCount: integer("item_count"),
     quantity: doublePrecision("quantity").notNull(),
     unit: text("unit", { enum: ["m2", "m", "m3", "pcs", "lot"] })
       .notNull()
@@ -238,6 +263,7 @@ export const insulationWorks = pgTable(
     uniqueIndex("insulation_project_code_uq").on(t.projectId, t.workCode),
     index("insulation_project_status_idx").on(t.projectId, t.status),
     index("insulation_work_item_idx").on(t.workItemId),
+    index("insulation_project_category_idx").on(t.projectId, t.insulationType, t.equipmentCategory),
   ]
 );
 

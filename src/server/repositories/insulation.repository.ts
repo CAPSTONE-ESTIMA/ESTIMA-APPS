@@ -5,12 +5,29 @@ import { insulationWorks } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
 import { resolveWorkItemLink } from "@/server/repositories/wbs.repository";
 import { stageDirection } from "@/lib/insulation-stages";
+import { contractSurfaceM2, isPipeCategory, surfaceFactor, type SurfaceRule } from "@/lib/insulation-surface";
 import {
   INSULATION_STATUS_META,
   describeInsulationSpec,
+  describeInsulationSurface,
   type InsulationInput,
   type InsulationStatus,
 } from "@/features/insulation/schema";
+
+/** SCRUM-85 columns; pipe fields are only kept for pipe categories. */
+function surfaceColumns(input: InsulationInput) {
+  const pipe = isPipeCategory(input.equipmentCategory);
+  return {
+    equipmentCategory: input.equipmentCategory || null,
+    pipeSizeInch: pipe ? input.pipeSizeInch?.trim() || null : null,
+    pipeOdMm: pipe ? input.pipeOdMm ?? null : null,
+    itemCount: input.itemCount ?? null,
+  };
+}
+
+function surfaceMetadata(row: Parameters<typeof surfaceFactor>[0], rule: SurfaceRule) {
+  return { surfaceFactor: surfaceFactor(row, rule), contractM2: contractSurfaceM2(row, rule) };
+}
 
 export async function listInsulationByProject(projectId: string) {
   return getDb()
@@ -23,7 +40,8 @@ export async function listInsulationByProject(projectId: string) {
 export async function createInsulationRecord(
   projectId: string,
   actorId: string,
-  input: InsulationInput
+  input: InsulationInput,
+  rule: SurfaceRule
 ) {
   const normalizedCode = input.workCode.trim().toUpperCase();
 
@@ -42,6 +60,7 @@ export async function createInsulationRecord(
         thicknessMm: input.thicknessMm,
         claddingType: input.claddingType.trim(),
         dimension: input.dimension?.trim() || null,
+        ...surfaceColumns(input),
         quantity: input.quantity,
         unit: input.unit,
         status: input.status,
@@ -60,6 +79,7 @@ export async function createInsulationRecord(
       entityId: created.id,
       summary:
         `Meregister insulasi [${created.workCode}] ${created.equipmentOrLine} — ${describeInsulationSpec(created)}` +
+        `; ${describeInsulationSurface(created, rule)}` +
         (linkedWorkItem ? `; tertaut ke Work Item [${linkedWorkItem.itemCode}]` : ""),
       after: created,
       ignoreFields: ["workItemId"],
@@ -68,6 +88,7 @@ export async function createInsulationRecord(
         workItemCode: linkedWorkItem?.itemCode ?? null,
         status: created.status,
         progressPercent: created.progressPercent,
+        ...surfaceMetadata(created, rule),
       },
     });
 
@@ -79,7 +100,8 @@ export async function updateInsulationRecord(
   projectId: string,
   workId: string,
   actorId: string,
-  input: InsulationInput
+  input: InsulationInput,
+  rule: SurfaceRule
 ) {
   const normalizedCode = input.workCode.trim().toUpperCase();
 
@@ -106,6 +128,7 @@ export async function updateInsulationRecord(
         thicknessMm: input.thicknessMm,
         claddingType: input.claddingType.trim(),
         dimension: input.dimension?.trim() || null,
+        ...surfaceColumns(input),
         quantity: input.quantity,
         unit: input.unit,
         status: input.status,
@@ -127,6 +150,7 @@ export async function updateInsulationRecord(
       entityId: updated.id,
       summary:
         `Memperbarui insulasi [${updated.workCode}] — ${describeInsulationSpec(updated)}` +
+        `; ${describeInsulationSurface(updated, rule)}` +
         (existing.status !== updated.status
           ? `; stage ${INSULATION_STATUS_META[existing.status].label} → ${INSULATION_STATUS_META[updated.status].label}`
           : "") +
@@ -143,6 +167,7 @@ export async function updateInsulationRecord(
         workItemCode: linkedWorkItem?.itemCode ?? null,
         status: updated.status,
         progressPercent: updated.progressPercent,
+        ...surfaceMetadata(updated, rule),
       },
     });
 

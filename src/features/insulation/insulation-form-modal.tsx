@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm, useWatch, type Control } from "react-hook-form";
+import {
+  useForm,
+  useWatch,
+  type Control,
+  type FieldErrors,
+  type UseFormRegister,
+} from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,11 +26,33 @@ import {
 import { createInsulationAction, updateInsulationAction } from "./actions";
 import { WorkItemSelect } from "@/features/wbs/work-item-select";
 import type { WorkItemOption } from "@/features/wbs/schema";
+import {
+  EQUIPMENT_CATEGORY_META,
+  NOMINAL_PIPE_OD_MM,
+  contractSurfaceM2,
+  equipmentCategoryValues,
+  isPipeCategory,
+  nominalOdForPipeSize,
+  surfaceFactor,
+  type SurfaceRule,
+} from "@/lib/insulation-surface";
+
+/** Empty number input → null instead of NaN, for the optional SCRUM-85 fields. */
+const optionalNumber = (v: unknown) => (v === "" || v === null || v === undefined ? null : Number(v));
+
+function formatInch(size: number) {
+  const whole = Math.trunc(size);
+  const frac = size - whole;
+  const fracText = frac === 0.5 ? "1/2" : frac === 0.25 ? "1/4" : frac === 0.75 ? "3/4" : "";
+  if (!fracText) return `${size}"`;
+  return whole > 0 ? `${whole} ${fracText}"` : `${fracText}"`;
+}
 
 interface InsulationFormModalProps {
   projectId: string;
   item?: InsulationWorkItem | null;
   workItems: WorkItemOption[];
+  surfaceRule: SurfaceRule;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -33,6 +61,7 @@ export function InsulationFormModal({
   projectId,
   item,
   workItems,
+  surfaceRule,
   onClose,
   onSuccess,
 }: InsulationFormModalProps) {
@@ -43,6 +72,7 @@ export function InsulationFormModal({
     register,
     handleSubmit,
     setValue,
+    getValues,
     control,
     formState: { errors, isSubmitting },
   } = useForm<InsulationInput>({
@@ -58,6 +88,10 @@ export function InsulationFormModal({
           thicknessMm: item.thicknessMm,
           claddingType: item.claddingType,
           dimension: item.dimension ?? "",
+          equipmentCategory: item.equipmentCategory ?? "",
+          pipeSizeInch: item.pipeSizeInch ?? "",
+          pipeOdMm: item.pipeOdMm ?? null,
+          itemCount: item.itemCount ?? null,
           quantity: item.quantity,
           unit: item.unit,
           status: item.status,
@@ -75,6 +109,10 @@ export function InsulationFormModal({
           thicknessMm: 50,
           claddingType: "Aluminum Jacketing 0.8mm",
           dimension: "",
+          equipmentCategory: "",
+          pipeSizeInch: "",
+          pipeOdMm: null,
+          itemCount: null,
           quantity: 10,
           unit: "m2",
           status: "not_started",
@@ -316,6 +354,64 @@ export function InsulationFormModal({
             <SpecPreview control={control} />
           </div>
 
+          {/* Pipe size & surface area (SCRUM-85) */}
+          <div className="space-y-3 rounded-md border border-slate-200 bg-slate-50/70 p-4">
+            <span className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
+              Kategori &amp; Ukuran Pipa — Luas Permukaan (M²)
+            </span>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="ins-category" className="mb-1 block text-xs text-slate-600">
+                  Kategori Item
+                </label>
+                <select
+                  id="ins-category"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-blue-600 focus:outline-none"
+                  {...register("equipmentCategory", {
+                    onChange: (e) => {
+                      const next = e.target.value as string;
+                      if (next === "valves") setValue("unit", "pcs");
+                      else if (next === "piping" || next === "fittings") setValue("unit", "m");
+                      else if (next && !isPipeCategory(next) && getValues("unit") !== "m2") setValue("unit", "m2");
+                    },
+                  })}
+                >
+                  <option value="">— Pilih kategori (wajib untuk export M²) —</option>
+                  {equipmentCategoryValues.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {EQUIPMENT_CATEGORY_META[cat].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="ins-item-count" className="mb-1 block text-xs text-slate-600">
+                  Jumlah Item (ea)
+                </label>
+                <input
+                  id="ins-item-count"
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="mis. 2"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm focus:border-blue-600 focus:outline-none"
+                  {...register("itemCount", { setValueAs: optionalNumber })}
+                />
+                {errors.itemCount && <p className="mt-1 text-xs text-red-600">{errors.itemCount.message}</p>}
+              </div>
+            </div>
+            <PipeFields
+              control={control}
+              register={register}
+              errors={errors}
+              onPipeSizeChange={(size) => {
+                const od = nominalOdForPipeSize(size);
+                if (od !== null) setValue("pipeOdMm", od, { shouldValidate: true });
+              }}
+            />
+            <SurfacePreview control={control} rule={surfaceRule} />
+          </div>
+
           {/* Progress Stage */}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -398,6 +494,110 @@ export function InsulationFormModal({
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+function PipeFields({
+  control,
+  register,
+  errors,
+  onPipeSizeChange,
+}: {
+  control: Control<InsulationInput>;
+  register: UseFormRegister<InsulationInput>;
+  errors: FieldErrors<InsulationInput>;
+  onPipeSizeChange: (size: string) => void;
+}) {
+  const category = useWatch({ control, name: "equipmentCategory" });
+  if (!isPipeCategory(category)) {
+    return (
+      <p className="text-[11px] text-muted-foreground">
+        Ukuran pipa hanya diperlukan untuk kategori Piping, Fittings, dan Valves. Untuk equipment, qty diisi langsung dalam m² (faktor = 1).
+      </p>
+    );
+  }
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div>
+        <label htmlFor="ins-pipe-size" className="mb-1 block text-xs text-slate-600">
+          Pipe Size (inch) *
+        </label>
+        <input
+          id="ins-pipe-size"
+          type="text"
+          list="ins-pipe-size-options"
+          placeholder='3/4"'
+          className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm focus:border-blue-600 focus:outline-none"
+          {...register("pipeSizeInch", { onChange: (e) => onPipeSizeChange(e.target.value) })}
+        />
+        <datalist id="ins-pipe-size-options">
+          {NOMINAL_PIPE_OD_MM.map(([size]) => (
+            <option key={size} value={formatInch(size)} />
+          ))}
+        </datalist>
+        {errors.pipeSizeInch && <p className="mt-1 text-xs text-red-600">{errors.pipeSizeInch.message}</p>}
+      </div>
+      <div>
+        <label htmlFor="ins-pipe-od" className="mb-1 block text-xs text-slate-600">
+          Pipe OD (mm) *
+        </label>
+        <input
+          id="ins-pipe-od"
+          type="number"
+          min="1"
+          step="0.1"
+          placeholder="20"
+          className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm focus:border-blue-600 focus:outline-none"
+          {...register("pipeOdMm", { setValueAs: optionalNumber })}
+        />
+        {errors.pipeOdMm && <p className="mt-1 text-xs text-red-600">{errors.pipeOdMm.message}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Live faktor luas & total M² kontrak (SCRUM-85), same formula as the client sheet. */
+function SurfacePreview({ control, rule }: { control: Control<InsulationInput>; rule: SurfaceRule }) {
+  const [equipmentCategory, pipeSizeInch, pipeOdMm, thicknessMm, quantity, unit] = useWatch({
+    control,
+    name: ["equipmentCategory", "pipeSizeInch", "pipeOdMm", "thicknessMm", "quantity", "unit"],
+  });
+  const row = { equipmentCategory, pipeSizeInch, pipeOdMm, thicknessMm, quantity };
+  const factor = equipmentCategory ? surfaceFactor(row, rule) : null;
+  const total = equipmentCategory ? contractSurfaceM2(row, rule) : null;
+  const ready = factor !== null && total !== null;
+
+  return (
+    <div
+      aria-live="polite"
+      data-testid="surface-preview"
+      className={
+        ready
+          ? "grid gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 sm:grid-cols-2"
+          : "rounded-md border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+      }
+    >
+      {ready ? (
+        <>
+          <span>
+            <span className="font-semibold uppercase tracking-wide">Faktor luas / unit: </span>
+            <span className="font-mono">
+              {factor.toFixed(2)} m²/{INSULATION_UNIT_LABELS[unit] ?? unit}
+            </span>
+          </span>
+          <span>
+            <span className="font-semibold uppercase tracking-wide">Total M² kontrak: </span>
+            <span className="font-mono">{total.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m²</span>
+          </span>
+        </>
+      ) : (
+        <span>
+          {equipmentCategory
+            ? "Lengkapi ukuran pipa, OD, dan ketebalan untuk menghitung luas permukaan."
+            : "Pilih kategori item agar luas permukaan (M²) dapat dihitung — data tanpa kategori ditandai \"perlu dilengkapi\"."}
+        </span>
+      )}
     </div>
   );
 }
