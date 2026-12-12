@@ -1,5 +1,7 @@
 import "server-only";
 import { requireProjectAccess } from "@/server/auth/authorization";
+import { findProjectByIdForUser } from "@/server/repositories/project.repository";
+import { normalizeProjectConfig } from "@/features/project/schema";
 import {
   createScaffoldRecord,
   deleteScaffoldRecord,
@@ -9,6 +11,7 @@ import {
 } from "@/server/repositories/scaffolding.repository";
 import {
   SCAFFOLD_STATUS_META,
+  computeNextInspectionDate,
   scaffoldInputSchema,
   type ScaffoldInput,
   type ScaffoldItem,
@@ -17,6 +20,11 @@ import {
 } from "@/features/scaffolding/schema";
 
 const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor", "inspector"] as const;
+
+async function resolveProjectInspectionCycleDays(projectId: string, userId: string): Promise<number> {
+  const projectRow = await findProjectByIdForUser(projectId, userId);
+  return normalizeProjectConfig(projectRow?.configuration).scaffoldInspectionCycleDays;
+}
 
 export async function listProjectScaffolds(projectId: string): Promise<ScaffoldItem[]> {
   await requireProjectAccess(projectId);
@@ -31,12 +39,24 @@ export async function listProjectScaffolds(projectId: string): Promise<ScaffoldI
 export async function createScaffold(projectId: string, rawInput: ScaffoldInput) {
   const { session } = await requireProjectAccess(projectId, [...WRITE_ROLES]);
   const parsed = scaffoldInputSchema.parse(rawInput);
+
+  if (parsed.lastInspectionDate && !parsed.nextInspectionDate) {
+    const cycleDays = await resolveProjectInspectionCycleDays(projectId, session.user.id);
+    parsed.nextInspectionDate = computeNextInspectionDate(parsed.lastInspectionDate, cycleDays);
+  }
+
   return createScaffoldRecord(projectId, session.user.id, parsed);
 }
 
 export async function updateScaffold(projectId: string, scaffoldId: string, rawInput: ScaffoldInput) {
   const { session } = await requireProjectAccess(projectId, [...WRITE_ROLES]);
   const parsed = scaffoldInputSchema.parse(rawInput);
+
+  if (parsed.lastInspectionDate && !parsed.nextInspectionDate) {
+    const cycleDays = await resolveProjectInspectionCycleDays(projectId, session.user.id);
+    parsed.nextInspectionDate = computeNextInspectionDate(parsed.lastInspectionDate, cycleDays);
+  }
+
   return updateScaffoldRecord(projectId, scaffoldId, session.user.id, parsed);
 }
 

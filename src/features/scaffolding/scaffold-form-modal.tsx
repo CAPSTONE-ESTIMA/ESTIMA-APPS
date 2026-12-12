@@ -11,6 +11,7 @@ import {
   SCAFFOLD_TAG_META,
   SCAFFOLD_TYPES,
   calcScaffoldVolume,
+  computeNextInspectionDate,
   scaffoldInputSchema,
   scaffoldStatusValues,
   scaffoldTagValues,
@@ -18,11 +19,13 @@ import {
   type ScaffoldItem,
 } from "./schema";
 import { createScaffoldAction, updateScaffoldAction } from "./actions";
+import { ScaffTagBadge } from "./scaff-tag-badge";
 
 interface ScaffoldFormModalProps {
   projectId: string;
   scaffold?: ScaffoldItem | null;
   defaultRequester: string;
+  inspectionCycleDays: number;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -31,6 +34,7 @@ export function ScaffoldFormModal({
   projectId,
   scaffold,
   defaultRequester,
+  inspectionCycleDays,
   onClose,
   onSuccess,
 }: ScaffoldFormModalProps) {
@@ -84,9 +88,9 @@ export function ScaffoldFormModal({
         },
   });
 
-  const [lengthM, widthM, heightM] = useWatch({
+  const [lengthM, widthM, heightM, watchedTagStatus] = useWatch({
     control,
-    name: ["lengthM", "widthM", "heightM"],
+    name: ["lengthM", "widthM", "heightM", "tagStatus"],
   });
 
   const liveVolume =
@@ -341,9 +345,12 @@ export function ScaffoldFormModal({
             </div>
 
             <div>
-              <label htmlFor="scf-tag" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-700">
-                ScaffTag Status
-              </label>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label htmlFor="scf-tag" className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  ScaffTag Status
+                </label>
+                <ScaffTagBadge tagStatus={watchedTagStatus ?? "red"} />
+              </div>
               <select
                 id="scf-tag"
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-foreground focus:border-blue-600 focus:bg-white focus:outline-none"
@@ -379,7 +386,14 @@ export function ScaffoldFormModal({
                 id="scf-last-insp"
                 type="date"
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-foreground focus:border-blue-600 focus:bg-white focus:outline-none"
-                {...register("lastInspectionDate")}
+                {...register("lastInspectionDate", {
+                  onChange: (e) => {
+                    const computed = computeNextInspectionDate(e.target.value, inspectionCycleDays);
+                    if (computed) {
+                      setValue("nextInspectionDate", computed);
+                    }
+                  },
+                })}
               />
             </div>
             <div>
@@ -392,6 +406,9 @@ export function ScaffoldFormModal({
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-foreground focus:border-blue-600 focus:bg-white focus:outline-none"
                 {...register("nextInspectionDate")}
               />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Otomatis +{inspectionCycleDays} hari dari Last Inspection (siklus proyek).
+              </p>
             </div>
           </div>
 
