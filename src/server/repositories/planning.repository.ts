@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, planningActivities } from "@/server/db/schema";
+import { planningActivities } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { PlanningInput, PlanningStatus } from "@/features/planning/schema";
 
 export async function listPlanningByProject(projectId: string) {
@@ -42,12 +43,13 @@ export async function createPlanningRecord(
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "planning.created",
       entityType: "planning_activity",
       entityId: created.id,
+      after: created,
       metadata: { activityCode: created.activityCode, status: created.status },
     });
 
@@ -64,6 +66,13 @@ export async function updatePlanningRecord(
   const code = input.activityCode.trim().toUpperCase();
 
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(planningActivities)
+      .where(and(eq(planningActivities.id, activityId), eq(planningActivities.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(planningActivities)
       .set({
@@ -88,12 +97,14 @@ export async function updatePlanningRecord(
 
     if (!updated) throw new Error("Aktivitas planning tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "planning.updated",
       entityType: "planning_activity",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: {
         activityCode: updated.activityCode,
         actualProgress: updated.actualProgress,
@@ -112,6 +123,13 @@ export async function updatePlanningStatusRecord(
   status: PlanningStatus
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(planningActivities)
+      .where(and(eq(planningActivities.id, activityId), eq(planningActivities.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(planningActivities)
       .set({
@@ -124,12 +142,14 @@ export async function updatePlanningStatusRecord(
 
     if (!updated) throw new Error("Aktivitas planning tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "planning.status_changed",
       entityType: "planning_activity",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { activityCode: updated.activityCode, status },
     });
 
@@ -146,12 +166,13 @@ export async function deletePlanningRecord(projectId: string, activityId: string
 
     if (!deleted) throw new Error("Aktivitas planning tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "planning.deleted",
       entityType: "planning_activity",
       entityId: deleted.id,
+      before: deleted,
       metadata: { activityCode: deleted.activityCode },
     });
 

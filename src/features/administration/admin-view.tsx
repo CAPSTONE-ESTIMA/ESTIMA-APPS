@@ -43,6 +43,7 @@ import {
   toggleStaffUserStatusAction,
   updateStaffUserAction,
 } from "./actions";
+import { matchesAuditSearch } from "@/lib/audit-csv";
 import { AuditDetailModal } from "./audit-detail-modal";
 
 interface AdminViewProps {
@@ -52,6 +53,10 @@ interface AdminViewProps {
   users: AdminUserItem[];
   members: ProjectMemberItem[];
   auditLogs: AuditLogItem[];
+  /** Distinct entity types from the database, so the filter is not limited to the loaded page. */
+  auditEntityTypes?: string[];
+  /** Project scope used by the server-side CSV export (`null` = global, system admin only). */
+  auditScopeProjectId?: string | null;
 }
 
 export function AdminView({
@@ -61,6 +66,8 @@ export function AdminView({
   users,
   members,
   auditLogs,
+  auditEntityTypes = [],
+  auditScopeProjectId = null,
 }: AdminViewProps) {
   const router = useRouter();
   const [tab, setTab] = useState<"users" | "members" | "audit">(
@@ -93,60 +100,27 @@ export function AdminView({
   });
 
   const entityTypes = useMemo(() => {
-    return Array.from(new Set(auditLogs.map((l) => l.entityType))).sort();
-  }, [auditLogs]);
+    return Array.from(new Set([...auditEntityTypes, ...auditLogs.map((l) => l.entityType)])).sort();
+  }, [auditEntityTypes, auditLogs]);
 
   const filteredLogs = useMemo(() => {
-    const q = auditSearch.trim().toLowerCase();
     return auditLogs.filter((l) => {
       if (auditEntityFilter !== "all" && l.entityType !== auditEntityFilter) {
         return false;
       }
-      if (!q) return true;
-      return (
-        l.action.toLowerCase().includes(q) ||
-        l.entityType.toLowerCase().includes(q) ||
-        l.entityId.toLowerCase().includes(q) ||
-        (l.projectCode ?? "").toLowerCase().includes(q) ||
-        l.summary.toLowerCase().includes(q) ||
-        (l.actorName ?? "").toLowerCase().includes(q) ||
-        (l.actorEmail ?? "").toLowerCase().includes(q) ||
-        JSON.stringify(l.metadata).toLowerCase().includes(q)
-      );
+      return matchesAuditSearch(l, auditSearch);
     });
   }, [auditLogs, auditSearch, auditEntityFilter]);
 
-  function handleExportAuditCsv() {
-    const headers = [
-      "Timestamp (UTC)",
-      "Actor Name",
-      "Actor Email",
-      "Project",
-      "Action",
-      "Entity Type",
-      "Entity ID",
-      "Summary",
-    ];
-    const escapeCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
-    const rows = filteredLogs.map((l) => [
-      l.createdAt,
-      l.actorName ?? "System",
-      l.actorEmail ?? "",
-      l.projectCode ?? l.projectId ?? "Global",
-      l.action,
-      l.entityType,
-      l.entityId,
-      l.summary,
-    ]);
-    const csv = [headers, ...rows].map((r) => r.map(escapeCell).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `estima-audit-trail-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
+  const auditExportHref = useMemo(() => {
+    const params = new URLSearchParams();
+    if (auditScopeProjectId) params.set("projectId", auditScopeProjectId);
+    if (auditEntityFilter !== "all") params.set("entityType", auditEntityFilter);
+    if (auditSearch.trim()) params.set("q", auditSearch.trim());
+    const qs = params.toString();
+    return `/api/audit/export${qs ? `?${qs}` : ""}`;
+  }, [auditScopeProjectId, auditEntityFilter, auditSearch]);
+
 
   const canManageProjectMembers = activeProject?.role === "manager";
 
@@ -727,7 +701,7 @@ export function AdminView({
               </span>
             </div>
             <span className="font-mono text-[11px] font-semibold text-blue-800">
-              {filteredLogs.length} / {auditLogs.length} event
+              {filteredLogs.length} / {auditLogs.length} event terbaru
             </span>
           </div>
 
@@ -759,16 +733,19 @@ export function AdminView({
               </select>
             </div>
 
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={filteredLogs.length === 0}
-              onClick={handleExportAuditCsv}
-            >
-              <Download className="size-3.5" />
-              Export CSV
-            </Button>
+            {filteredLogs.length === 0 ? (
+              <Button type="button" size="sm" variant="outline" disabled>
+                <Download className="size-3.5" />
+                Export CSV
+              </Button>
+            ) : (
+              <Button asChild size="sm" variant="outline">
+                <a href={auditExportHref} download title="Export seluruh hasil filter aktif (hingga 5.000 event) dari server">
+                  <Download className="size-3.5" />
+                  Export CSV
+                </a>
+              </Button>
+            )}
           </div>
 
           <div className="overflow-hidden rounded-md border border-border bg-white">

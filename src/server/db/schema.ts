@@ -19,6 +19,7 @@ export const user = pgTable("users", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
   systemRole: text("system_role", { enum: ["admin", "member"] }).notNull().default("member"),
+  isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -100,7 +101,9 @@ export const projectMembers = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    role: text("role", { enum: ["manager", "planner", "supervisor", "inspector", "viewer"] })
+    role: text("role", {
+      enum: ["management", "manager", "project_control", "supervisor", "inspector", "warehouse", "planner", "viewer"],
+    })
       .notNull()
       .default("viewer"),
   },

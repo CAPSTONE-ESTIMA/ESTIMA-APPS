@@ -1,11 +1,12 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { requireProjectAccess, requireSession } from "@/server/auth/authorization";
 import {
   createProjectWithOwner,
   findMembersOfProject,
   findProjectByIdForUser,
-  findProjectByIdOrCodeForUser,
+  findProjectByKeyForUser,
   findProjectsForUser,
   updateProjectConfigurationRecord,
   updateProjectRecord,
@@ -21,6 +22,7 @@ import {
   type ProjectStatus,
   type ProjectSummary,
 } from "@/features/project/schema";
+import { parseProjectKey } from "@/features/project/project-key";
 
 export const ACTIVE_PROJECT_COOKIE = "estima_active_project_id";
 
@@ -33,28 +35,38 @@ export async function listMyProjects(): Promise<ProjectSummary[]> {
   }));
 }
 
-export async function getProjectDetailByKey(keyOrId: string): Promise<ProjectDetail | null> {
-  const session = await requireSession();
-  const row = await findProjectByIdOrCodeForUser(decodeURIComponent(keyOrId), session.user.id);
-  if (!row) return null;
+/**
+ * Resolves `/projects/[projectKey]` by UUID or Project Code (case-insensitive), scoped to
+ * projects the current user is a member of. Cached per request so `generateMetadata` and
+ * the page share one lookup.
+ */
+export const getProjectDetailByKey = cache(
+  async (keyOrId: string): Promise<ProjectDetail | null> => {
+    const key = parseProjectKey(keyOrId);
+    if (!key) return null;
 
-  const members = await findMembersOfProject(row.id);
+    const session = await requireSession();
+    const row = await findProjectByKeyForUser(key, session.user.id);
+    if (!row) return null;
 
-  return {
-    id: row.id,
-    code: row.code,
-    name: row.name,
-    client: row.client,
-    location: row.location,
-    startDate: row.startDate,
-    endDate: row.endDate,
-    status: row.status,
-    role: row.role,
-    createdAt: row.createdAt.toISOString(),
-    configuration: normalizeProjectConfig(row.configuration),
-    members,
-  };
-}
+    const members = await findMembersOfProject(row.id);
+
+    return {
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      client: row.client,
+      location: row.location,
+      startDate: row.startDate,
+      endDate: row.endDate,
+      status: row.status,
+      role: row.role,
+      createdAt: row.createdAt.toISOString(),
+      configuration: normalizeProjectConfig(row.configuration),
+      members,
+    };
+  }
+);
 
 export async function getActiveProjectId(projectsList?: ProjectSummary[]): Promise<string | null> {
   const list = projectsList ?? (await listMyProjects());

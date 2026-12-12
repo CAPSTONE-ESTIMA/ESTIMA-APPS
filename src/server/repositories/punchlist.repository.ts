@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, punchItems } from "@/server/db/schema";
+import { punchItems } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { PunchInput, PunchStatus } from "@/features/punchlist/schema";
 
 export async function listPunchByProject(projectId: string) {
@@ -34,12 +35,13 @@ export async function createPunchRecord(projectId: string, actorId: string, inpu
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "punch.created",
       entityType: "punch_item",
       entityId: created.id,
+      after: created,
       metadata: {
         punchCode: created.punchCode,
         category: created.category,
@@ -60,6 +62,13 @@ export async function updatePunchRecord(
   const code = input.punchCode.trim().toUpperCase();
 
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(punchItems)
+      .where(and(eq(punchItems.id, punchId), eq(punchItems.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(punchItems)
       .set({
@@ -80,12 +89,14 @@ export async function updatePunchRecord(
 
     if (!updated) throw new Error("Punch item tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "punch.updated",
       entityType: "punch_item",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { punchCode: updated.punchCode, status: updated.status },
     });
 
@@ -100,6 +111,13 @@ export async function updatePunchStatusRecord(
   status: PunchStatus
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(punchItems)
+      .where(and(eq(punchItems.id, punchId), eq(punchItems.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(punchItems)
       .set({ status, updatedAt: new Date() })
@@ -108,12 +126,14 @@ export async function updatePunchStatusRecord(
 
     if (!updated) throw new Error("Punch item tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "punch.status_changed",
       entityType: "punch_item",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { punchCode: updated.punchCode, status },
     });
 
@@ -130,12 +150,13 @@ export async function deletePunchRecord(projectId: string, punchId: string, acto
 
     if (!deleted) throw new Error("Punch item tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "punch.deleted",
       entityType: "punch_item",
       entityId: deleted.id,
+      before: deleted,
       metadata: { punchCode: deleted.punchCode },
     });
 

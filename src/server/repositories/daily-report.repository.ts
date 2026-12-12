@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, dailyReports } from "@/server/db/schema";
+import { dailyReports } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { DailyReportInput, DailyReportStatus } from "@/features/daily-reports/schema";
 
 export async function listDailyReportsByProject(projectId: string) {
@@ -41,12 +42,13 @@ export async function createDailyReportRecord(
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "daily_report.created",
       entityType: "daily_report",
       entityId: created.id,
+      after: created,
       metadata: {
         reportCode: created.reportCode,
         reportDate: created.reportDate,
@@ -67,6 +69,13 @@ export async function updateDailyReportRecord(
   const code = input.reportCode.trim().toUpperCase();
 
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(dailyReports)
+      .where(and(eq(dailyReports.id, reportId), eq(dailyReports.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(dailyReports)
       .set({
@@ -90,12 +99,14 @@ export async function updateDailyReportRecord(
 
     if (!updated) throw new Error("Daily report tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "daily_report.updated",
       entityType: "daily_report",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { reportCode: updated.reportCode, status: updated.status },
     });
 
@@ -110,6 +121,13 @@ export async function updateDailyReportStatusRecord(
   status: DailyReportStatus
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(dailyReports)
+      .where(and(eq(dailyReports.id, reportId), eq(dailyReports.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(dailyReports)
       .set({ status, updatedAt: new Date() })
@@ -118,12 +136,14 @@ export async function updateDailyReportStatusRecord(
 
     if (!updated) throw new Error("Daily report tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "daily_report.status_changed",
       entityType: "daily_report",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { reportCode: updated.reportCode, status },
     });
 
@@ -140,12 +160,13 @@ export async function deleteDailyReportRecord(projectId: string, reportId: strin
 
     if (!deleted) throw new Error("Daily report tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "daily_report.deleted",
       entityType: "daily_report",
       entityId: deleted.id,
+      before: deleted,
       metadata: { reportCode: deleted.reportCode },
     });
 

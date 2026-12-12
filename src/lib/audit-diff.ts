@@ -52,6 +52,33 @@ function sanitizeSnapshot(
   return clean;
 }
 
+/**
+ * Flattens nested plain objects into dot-path keys (e.g. `calculationRule.overrunPolicy`)
+ * so configuration diffs are reported per field instead of per group object.
+ * Arrays and Dates are treated as leaf values.
+ */
+export function flattenAuditSnapshot(
+  value: Record<string, unknown> | null | undefined,
+  prefix = ""
+): Record<string, unknown> {
+  const flat: Record<string, unknown> = {};
+  if (!value) return flat;
+  for (const [key, child] of Object.entries(value)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (child && typeof child === "object" && !Array.isArray(child) && !(child instanceof Date)) {
+      const nested = flattenAuditSnapshot(child as Record<string, unknown>, path);
+      if (Object.keys(nested).length === 0) {
+        flat[path] = {};
+      } else {
+        Object.assign(flat, nested);
+      }
+    } else {
+      flat[path] = child;
+    }
+  }
+  return flat;
+}
+
 export function formatAuditValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "Ya" : "Tidak";
@@ -128,6 +155,17 @@ export function computeAuditDiff(
   };
 }
 
+/**
+ * Picks a human-readable identifier from a snapshot: `code`, any `*Code` field
+ * (e.g. `materialCode`, `reportCode`), then name/email/title.
+ */
+export function pickEntityLabel(snapshot: Record<string, unknown>): unknown {
+  if (snapshot.code) return snapshot.code;
+  const codeKey = Object.keys(snapshot).find((key) => /^[a-z]+Code$/.test(key) && snapshot[key]);
+  if (codeKey) return snapshot[codeKey];
+  return snapshot.name ?? snapshot.email ?? snapshot.title ?? null;
+}
+
 export interface BuildAuditMetadataInput {
   action: string;
   entityType: string;
@@ -168,22 +206,12 @@ export function buildAuditMetadata(input: BuildAuditMetadataInput): AuditStructu
     }
   } else if (!derivedSummary) {
     if (cleanAfter && !cleanBefore) {
-      const label =
-        cleanAfter.code ??
-        cleanAfter.scaffoldCode ??
-        cleanAfter.name ??
-        cleanAfter.email ??
-        cleanAfter.title;
+      const label = pickEntityLabel(cleanAfter);
       derivedSummary = label
         ? `Membuat ${input.entityType} (${formatAuditValue(label)})`
         : `Membuat ${input.entityType}`;
     } else if (cleanBefore && !cleanAfter) {
-      const label =
-        cleanBefore.code ??
-        cleanBefore.scaffoldCode ??
-        cleanBefore.name ??
-        cleanBefore.email ??
-        cleanBefore.title;
+      const label = pickEntityLabel(cleanBefore);
       derivedSummary = label
         ? `Menghapus ${input.entityType} (${formatAuditValue(label)})`
         : `Menghapus ${input.entityType}`;
@@ -258,6 +286,12 @@ export function extractAuditChanges(
 }
 
 export function humanizeAuditField(field: string): string {
+  if (field.includes(".")) {
+    return field
+      .split(".")
+      .map((part) => humanizeAuditField(part))
+      .join(" › ");
+  }
   return field
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[_-]+/g, " ")

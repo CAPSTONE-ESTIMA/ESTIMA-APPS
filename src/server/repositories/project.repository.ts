@@ -1,12 +1,16 @@
 import "server-only";
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { projectMembers, projects, user } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
-import type {
-  ProjectConfiguration,
-  ProjectInput,
-  ProjectStatus,
+import { flattenAuditSnapshot } from "@/lib/audit-diff";
+import type { ParsedProjectKey } from "@/features/project/project-key";
+import {
+  getDefaultProjectConfig,
+  normalizeProjectConfig,
+  type ProjectConfiguration,
+  type ProjectInput,
+  type ProjectStatus,
 } from "@/features/project/schema";
 
 export async function findProjectsForUser(userId: string) {
@@ -51,8 +55,9 @@ export async function findProjectByIdForUser(projectId: string, userId: string) 
   return rows[0] ?? null;
 }
 
-export async function findProjectByIdOrCodeForUser(keyOrId: string, userId: string) {
-  const normalizedCode = keyOrId.trim().toUpperCase();
+export async function findProjectByKeyForUser(key: ParsedProjectKey, userId: string) {
+  const keyCondition =
+    key.kind === "id" ? eq(projects.id, key.value) : eq(projects.code, key.value);
   const rows = await getDb()
     .select({
       id: projects.id,
@@ -69,12 +74,7 @@ export async function findProjectByIdOrCodeForUser(keyOrId: string, userId: stri
     })
     .from(projectMembers)
     .innerJoin(projects, eq(projectMembers.projectId, projects.id))
-    .where(
-      and(
-        eq(projectMembers.userId, userId),
-        or(eq(projects.id, keyOrId), eq(projects.code, normalizedCode))
-      )
-    )
+    .where(and(eq(projectMembers.userId, userId), keyCondition))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -107,6 +107,7 @@ export async function createProjectWithOwner(userId: string, input: ProjectInput
         startDate: input.startDate?.trim() || null,
         endDate: input.endDate?.trim() || null,
         status: input.status,
+        configuration: getDefaultProjectConfig(),
       })
       .returning();
 
@@ -258,8 +259,8 @@ export async function updateProjectConfigurationRecord(
       action: "project.configuration_updated",
       entityType: "project",
       entityId: updated.id,
-      before: existing.configuration,
-      after: updated.configuration,
+      before: flattenAuditSnapshot(normalizeProjectConfig(existing.configuration)),
+      after: flattenAuditSnapshot(configuration),
       metadata: {
         projectCode: existing.code,
       },

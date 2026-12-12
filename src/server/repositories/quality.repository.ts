@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, qaInspections } from "@/server/db/schema";
+import { qaInspections } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { QaClientApproval, QaInput, QaResult } from "@/features/quality/schema";
 
 export async function listQaByProject(projectId: string) {
@@ -36,12 +37,13 @@ export async function createQaRecord(projectId: string, actorId: string, input: 
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "qa.created",
       entityType: "qa_inspection",
       entityId: created.id,
+      after: created,
       metadata: {
         inspectionCode: created.inspectionCode,
         recordType: created.recordType,
@@ -62,6 +64,13 @@ export async function updateQaRecord(
   const code = input.inspectionCode.trim().toUpperCase();
 
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(qaInspections)
+      .where(and(eq(qaInspections.id, inspectionId), eq(qaInspections.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(qaInspections)
       .set({
@@ -84,12 +93,14 @@ export async function updateQaRecord(
 
     if (!updated) throw new Error("Data inspeksi QA/QC tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "qa.updated",
       entityType: "qa_inspection",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: {
         inspectionCode: updated.inspectionCode,
         result: updated.result,
@@ -109,6 +120,13 @@ export async function updateQaResultRecord(
   clientApproval?: QaClientApproval
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(qaInspections)
+      .where(and(eq(qaInspections.id, inspectionId), eq(qaInspections.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(qaInspections)
       .set({
@@ -121,12 +139,14 @@ export async function updateQaResultRecord(
 
     if (!updated) throw new Error("Data inspeksi QA/QC tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "qa.result_changed",
       entityType: "qa_inspection",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: {
         inspectionCode: updated.inspectionCode,
         result: updated.result,
@@ -147,12 +167,13 @@ export async function deleteQaRecord(projectId: string, inspectionId: string, ac
 
     if (!deleted) throw new Error("Data inspeksi QA/QC tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "qa.deleted",
       entityType: "qa_inspection",
       entityId: deleted.id,
+      before: deleted,
       metadata: { inspectionCode: deleted.inspectionCode },
     });
 

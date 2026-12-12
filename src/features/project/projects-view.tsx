@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import type { ProjectStatus, ProjectSummary } from "./schema";
 import { selectActiveProjectAction, updateProjectStatusAction } from "./actions";
 import { ProjectFormModal } from "./project-form-modal";
+import { projectDetailHref } from "./project-key";
 
 interface ProjectsViewProps {
   projects: ProjectSummary[];
@@ -280,7 +281,7 @@ export function ProjectsView({
                   const isActiveWorkspace = project.id === activeProjectId;
                   const meta = STATUS_META[project.status];
                   const canManage = project.role === "manager";
-                  const detailHref = `/projects/${encodeURIComponent(project.code)}`;
+                  const detailHref = projectDetailHref(project.code);
 
                   return (
                     <tr

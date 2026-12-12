@@ -14,7 +14,8 @@
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
     "auth:create-admin": "node scripts/create-admin.mjs",
-    "test:audit": "node --experimental-strip-types --test tests/audit/audit-diff.test.mjs",
+    "test:audit": "node --experimental-strip-types --test tests/audit/*.test.mjs",
+    "test:project": "node --experimental-strip-types --test tests/project/*.test.mjs",
     "test:auth": "playwright test"
   },
   "engines": {

@@ -2,6 +2,7 @@ import "server-only";
 import { getDb } from "@/server/db";
 import { requireProjectAccess, requireSession } from "@/server/auth/authorization";
 import {
+  findAuditEntityTypes,
   findAuditLogRecords,
   insertAuditLogRecord,
   type AuditDbExecutor,
@@ -78,7 +79,42 @@ export interface ListAuditTrailOptions {
   projectId?: string | null;
   entityType?: string | null;
   action?: string | null;
+  search?: string | null;
   limit?: number;
+}
+
+type AuditLogRecordRow = Awaited<ReturnType<typeof findAuditLogRecords>>[number];
+
+function serializeAuditLog(row: AuditLogRecordRow): SerializedAuditLog {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    projectCode: row.projectCode ?? null,
+    actorId: row.actorId ?? null,
+    actorName: row.actorName ?? null,
+    actorEmail: row.actorEmail ?? null,
+    action: row.action,
+    entityType: row.entityType,
+    entityId: row.entityId,
+    summary: extractAuditSummary(row.metadata, row.action),
+    metadata: row.metadata,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Authorization rule shared by every audit read path:
+ * project scope → member (or system admin); global scope → system admin only.
+ */
+async function assertAuditReadAccess(projectId: string | null | undefined) {
+  const session = await requireSession();
+  const isSystemAdmin = (session.user as { systemRole?: string }).systemRole === "admin";
+  if (projectId) {
+    if (!isSystemAdmin) await requireProjectAccess(projectId);
+  } else if (!isSystemAdmin) {
+    throw new Error("Forbidden");
+  }
+  return { session, isSystemAdmin };
 }
 
 /**
@@ -89,38 +125,25 @@ export interface ListAuditTrailOptions {
 export async function listAuditTrail(
   options: ListAuditTrailOptions = {}
 ): Promise<SerializedAuditLog[]> {
-  const session = await requireSession();
-  const isSystemAdmin = (session.user as { systemRole?: string }).systemRole === "admin";
-
-  if (options.projectId) {
-    if (!isSystemAdmin) {
-      await requireProjectAccess(options.projectId);
-    }
-  } else if (!isSystemAdmin) {
-    throw new Error("Forbidden");
-  }
+  await assertAuditReadAccess(options.projectId);
 
   const rows = await findAuditLogRecords({
     projectId: options.projectId ?? null,
     entityType: options.entityType ?? null,
     action: options.action ?? null,
+    search: options.search ?? null,
     limit: options.limit ?? 100,
   });
 
-  return rows.map((row) => ({
-    id: row.id,
-    projectId: row.projectId,
-    projectCode: row.projectCode ?? null,
-    actorId: row.actorId ?? null,
-    actorName: row.actorName ?? null,
-    actorEmail: row.actorEmail ?? null,
-    action: row.action,
-    entityType: row.entityType,
-    entityId: row.entityId,
-    summary: extractAuditSummary(row.metadata, row.action),
-    metadata: row.metadata,
-    createdAt: row.createdAt.toISOString(),
-  }));
+  return rows.map(serializeAuditLog);
+}
+
+/**
+ * Distinct entity types for the Audit Trail filter, using the same access rule as `listAuditTrail`.
+ */
+export async function listAuditEntityTypes(projectId?: string | null): Promise<string[]> {
+  await assertAuditReadAccess(projectId);
+  return findAuditEntityTypes(projectId ?? null);
 }
 
 /**
@@ -130,20 +153,7 @@ export async function listProjectAuditHistory(
   projectId: string,
   limit = 15
 ): Promise<SerializedAuditLog[]> {
-  await requireProjectAccess(projectId);
+  await assertAuditReadAccess(projectId);
   const rows = await findAuditLogRecords({ projectId, limit });
-  return rows.map((row) => ({
-    id: row.id,
-    projectId: row.projectId,
-    projectCode: row.projectCode ?? null,
-    actorId: row.actorId ?? null,
-    actorName: row.actorName ?? null,
-    actorEmail: row.actorEmail ?? null,
-    action: row.action,
-    entityType: row.entityType,
-    entityId: row.entityId,
-    summary: extractAuditSummary(row.metadata, row.action),
-    metadata: row.metadata,
-    createdAt: row.createdAt.toISOString(),
-  }));
+  return rows.map(serializeAuditLog);
 }

@@ -10,15 +10,21 @@ import { listProjectAuditHistory } from "@/server/services/audit.service";
 import { listAllUsersRecord } from "@/server/repositories/admin.repository";
 import { ProjectDetailView } from "@/features/project/project-detail-view";
 
-export const metadata: Metadata = {
-  title: "Project Detail",
-};
-
-export default async function ProjectDetailPage({
-  params,
-}: {
+interface ProjectDetailPageProps {
   params: Promise<{ projectKey: string }>;
-}) {
+}
+
+export async function generateMetadata({ params }: ProjectDetailPageProps): Promise<Metadata> {
+  const { projectKey } = await params;
+  try {
+    const project = await getProjectDetailByKey(projectKey);
+    return { title: project ? `${project.code} · Project Detail` : "Project Detail" };
+  } catch {
+    return { title: "Project Detail" };
+  }
+}
+
+export default async function ProjectDetailPage({ params }: ProjectDetailPageProps) {
   const session = await requirePageSession();
   const { projectKey } = await params;
 
