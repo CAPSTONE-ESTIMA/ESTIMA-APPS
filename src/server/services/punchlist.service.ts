@@ -14,7 +14,7 @@ import {
   type PunchStatus,
 } from "@/features/punchlist/schema";
 
-const WRITE_ROLES = ["manager", "planner", "supervisor", "inspector"] as const;
+const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor", "inspector"] as const;
 
 export async function listProjectPunchItems(projectId: string): Promise<PunchItemRecord[]> {
   await requireProjectAccess(projectId);

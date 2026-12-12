@@ -1,19 +1,19 @@
-export type ModuleGroup = "overview" | "operations" | "resources" | "control" | "governance";
+import type { ProjectRole } from "@/features/administration/schema";
+
+export type ModuleGroup = "overview" | "control" | "operations" | "resources";
 
 export type ModuleIconName =
   | "dashboard"
   | "projects"
+  | "wbs"
+  | "planning"
+  | "excel-integration"
   | "scaffolding"
   | "insulation"
-  | "planning"
-  | "daily-reports"
-  | "manpower"
-  | "materials"
   | "quality"
   | "punchlist"
-  | "hse"
-  | "commercial"
-  | "documents"
+  | "manpower"
+  | "materials"
   | "reports"
   | "administration";
 
@@ -23,120 +23,156 @@ export interface AppModule {
   description: string;
   group: ModuleGroup;
   icon: ModuleIconName;
+  /** Project roles permitted to see and navigate to this module (systemRole "admin" always sees all). */
+  allowedRoles: readonly ProjectRole[];
 }
+
+const ALL_PROJECT_ROLES: readonly ProjectRole[] = [
+  "management",
+  "manager",
+  "project_control",
+  "supervisor",
+  "inspector",
+  "warehouse",
+  "planner",
+  "viewer",
+];
 
 export const MODULE_GROUPS: { id: ModuleGroup; label: string }[] = [
   { id: "overview", label: "Workspace" },
-  { id: "operations", label: "Field Operations" },
-  { id: "resources", label: "Resources" },
-  { id: "control", label: "Quality, Safety & Commercial" },
-  { id: "governance", label: "Reporting & Admin" },
+  { id: "control", label: "Project Control & Excel" },
+  { id: "operations", label: "Field Operations & QA/QC" },
+  { id: "resources", label: "Resources & Governance" },
 ];
 
 export const modules: readonly AppModule[] = [
   {
     slug: "dashboard",
     name: "Dashboard",
-    description: "Ringkasan project control, KPI operasional, dan aktivitas lapangan.",
+    description: "Pemantauan real-time Planned vs Actual (Approved vs Pending) lintas proyek.",
     group: "overview",
     icon: "dashboard",
+    allowedRoles: ALL_PROJECT_ROLES,
   },
   {
     slug: "projects",
-    name: "Projects",
-    description: "Konfigurasi proyek, klien, lokasi, status, dan workspace aktif.",
+    name: "Projects & Config",
+    description: "Master proyek, penugasan tim, parameter inti, dan calculation rule per proyek.",
     group: "overview",
     icon: "projects",
+    allowedRoles: ALL_PROJECT_ROLES,
   },
   {
-    slug: "scaffolding",
-    name: "Scaffolding",
-    description: "Scaffold register, ScaffTag (Green/Yellow/Red), dimensi volume, dan inspeksi.",
-    group: "operations",
-    icon: "scaffolding",
-  },
-  {
-    slug: "insulation",
-    name: "Insulation",
-    description: "Work register Hot/Cold/Cryogenic/Acoustic insulation, cladding, dan progres QC.",
-    group: "operations",
-    icon: "insulation",
+    slug: "wbs",
+    name: "WBS & Work Items",
+    description: "Struktur hierarkis WBS, Work Package, Work Item, Contract Qty, dan bobot progress.",
+    group: "control",
+    icon: "wbs",
+    allowedRoles: ["manager", "project_control", "planner", "supervisor"],
   },
   {
     slug: "planning",
     name: "Planning & Progress",
-    description: "Master schedule baseline, planned vs actual progress, dan varians jadwal.",
-    group: "operations",
+    description: "Rencana target periode, input progress lapangan & evidence, serta persetujuan teraudit.",
+    group: "control",
     icon: "planning",
+    allowedRoles: ["manager", "project_control", "planner", "supervisor"],
   },
   {
-    slug: "daily-reports",
-    name: "Daily Reports",
-    description: "Laporan aktivitas harian per shift, manhour, cuaca, kendala, dan catatan HSE.",
+    slug: "excel-integration",
+    name: "Excel Integration",
+    description: "Import 5 tahap dengan configurable mapping profile & export workbook sesuai template client.",
+    group: "control",
+    icon: "excel-integration",
+    allowedRoles: ["manager", "project_control", "planner"],
+  },
+  {
+    slug: "scaffolding",
+    name: "Scaffolding",
+    description: "Register scaffolding, request, erection, ScaffTag, modifikasi, dismantle & closure.",
     group: "operations",
-    icon: "daily-reports",
+    icon: "scaffolding",
+    allowedRoles: ["manager", "project_control", "planner", "supervisor", "inspector"],
   },
   {
-    slug: "manpower",
-    name: "Manpower",
-    description: "Personel proyek, alokasi crew, masa berlaku sertifikasi, dan manhour.",
-    group: "resources",
-    icon: "manpower",
-  },
-  {
-    slug: "materials",
-    name: "Materials",
-    description: "Register material warehouse, stok balance, low stock alert, dan lifecycle.",
-    group: "resources",
-    icon: "materials",
+    slug: "insulation",
+    name: "Insulation",
+    description: "Register pekerjaan insulasi, aktivitas, inspeksi penyelesaian & handover.",
+    group: "operations",
+    icon: "insulation",
+    allowedRoles: ["manager", "project_control", "planner", "supervisor", "inspector"],
   },
   {
     slug: "quality",
     name: "QA/QC",
-    description: "Inspection Request (RFI), Non-Conformance Report (NCR), dan Client Approval.",
-    group: "control",
+    description: "Inspection Request, checklist kualitas, hasil inspeksi/re-inspeksi & NCR.",
+    group: "operations",
     icon: "quality",
+    allowedRoles: ["manager", "project_control", "planner", "supervisor", "inspector"],
   },
   {
     slug: "punchlist",
     name: "Punch List",
-    description: "Temuan Cat A/B/C, penanggung jawab rework, verifikasi, dan closure handover.",
-    group: "control",
+    description: "Tindak lanjut temuan kualitas (Cat A/B/C), rework, re-inspeksi & closure.",
+    group: "operations",
     icon: "punchlist",
+    allowedRoles: ["manager", "project_control", "planner", "supervisor", "inspector"],
   },
   {
-    slug: "hse",
-    name: "HSE",
-    description: "Toolbox meeting, PTW compliance, observasi keselamatan, dan pelacakan Zero LTI.",
-    group: "control",
-    icon: "hse",
+    slug: "manpower",
+    name: "Manpower",
+    description: "Pencatatan ringkas personel, assignment proyek, dan timesheet/manhour (non-payroll).",
+    group: "resources",
+    icon: "manpower",
+    allowedRoles: ["manager", "project_control", "planner", "supervisor"],
   },
   {
-    slug: "commercial",
-    name: "Commercial",
-    description: "Kontrak proyek, BOQ, progress billing, variation order, dan pengendalian biaya.",
-    group: "control",
-    icon: "commercial",
-  },
-  {
-    slug: "documents",
-    name: "Documents",
-    description: "Document control, drawing isometric, ITP, prosedur kerja, dan histori revisi.",
-    group: "control",
-    icon: "documents",
+    slug: "materials",
+    name: "Materials",
+    description: "Pengajuan kebutuhan material & mutasi gudang (issue/return) tertaut ke work item.",
+    group: "resources",
+    icon: "materials",
+    allowedRoles: ["manager", "project_control", "planner", "supervisor", "warehouse"],
   },
   {
     slug: "reports",
-    name: "Reports",
-    description: "Executive project control reports, cetak PDF, dan export spreadsheet CSV/Excel.",
-    group: "governance",
+    name: "Reports & Cost Recap",
+    description: "Rekapitulasi ringkas biaya sumber daya (manpower/material) & ekspor laporan Excel/PDF.",
+    group: "resources",
     icon: "reports",
+    allowedRoles: ["management", "manager", "project_control", "planner", "viewer"],
   },
   {
     slug: "administration",
     name: "Administration",
-    description: "Manajemen akun staff, role proyek, kontrol akses, dan audit trail.",
-    group: "governance",
+    description: "Manajemen akun, 7 peran RBAC (Matriks RACI), isolasi proyek, dan Audit Trail.",
+    group: "resources",
     icon: "administration",
+    allowedRoles: ["manager"],
   },
 ] as const;
+
+export function getVisibleModules(
+  systemRole: string,
+  projectRole?: ProjectRole | string | null
+): readonly AppModule[] {
+  if (systemRole === "admin") {
+    return modules;
+  }
+
+  if (!projectRole) {
+    return modules.filter((m) => m.slug === "dashboard" || m.slug === "projects");
+  }
+
+  return modules.filter((m) =>
+    (m.allowedRoles as readonly string[]).includes(projectRole)
+  );
+}
+
+export function canAccessModule(
+  slug: ModuleIconName,
+  systemRole: string,
+  projectRole?: ProjectRole | string | null
+): boolean {
+  return getVisibleModules(systemRole, projectRole).some((m) => m.slug === slug);
+}

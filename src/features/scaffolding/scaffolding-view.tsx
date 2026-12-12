@@ -118,7 +118,13 @@ export function ScaffoldingView({
     );
   }
 
-  const canWrite = activeProject.role !== "viewer";
+  const canWrite = [
+    "manager",
+    "project_control",
+    "planner",
+    "supervisor",
+    "inspector",
+  ].includes(activeProject.role);
   const canDelete = activeProject.role === "manager";
 
   function handleInlineStatusChange(item: ScaffoldItem, nextStatus: ScaffoldStatus) {

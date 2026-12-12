@@ -14,7 +14,7 @@ import {
   type ManpowerStatus,
 } from "@/features/manpower/schema";
 
-const WRITE_ROLES = ["manager", "planner", "supervisor"] as const;
+const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor"] as const;
 
 export async function listProjectManpower(projectId: string): Promise<ManpowerItem[]> {
   await requireProjectAccess(projectId);

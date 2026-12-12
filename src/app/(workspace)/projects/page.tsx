@@ -8,9 +8,18 @@ export const metadata: Metadata = {
 };
 
 export default async function ProjectsPage() {
-  await requirePageSession();
+  const session = await requirePageSession();
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
+  const systemRole = (session.user as { systemRole?: string }).systemRole ?? "member";
+  const canCreateProject =
+    systemRole === "admin" || projects.some((p) => p.role === "manager");
 
-  return <ProjectsView projects={projects} activeProjectId={activeProjectId} />;
+  return (
+    <ProjectsView
+      projects={projects}
+      activeProjectId={activeProjectId}
+      canCreateProject={canCreateProject}
+    />
+  );
 }

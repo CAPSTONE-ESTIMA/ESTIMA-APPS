@@ -17,11 +17,22 @@ import {
   PlayCircle,
   Save,
   Settings2,
+  Trash2,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { AuditLogItem } from "@/features/administration/schema";
+import {
+  PROJECT_ROLE_LABELS,
+  projectRoleValues,
+  type AuditLogItem,
+  type ProjectRole,
+} from "@/features/administration/schema";
+import {
+  assignProjectMemberAction,
+  removeProjectMemberAction,
+} from "@/features/administration/actions";
 import { AuditDetailModal } from "@/features/administration/audit-detail-modal";
 import {
   PROJECT_TEMPLATE_LABELS,
@@ -37,38 +48,105 @@ interface ProjectDetailViewProps {
   project: ProjectDetail;
   isActiveWorkspace: boolean;
   auditHistory: AuditLogItem[];
+  availableUsers?: { id: string; name: string; email: string }[];
+  currentUserId?: string;
 }
 
 const MODULE_TOGGLES: {
   key: keyof ProjectConfiguration["enabledModules"];
   label: string;
 }[] = [
+  { key: "wbs", label: "WBS & Work Items" },
+  { key: "planning", label: "Planning & Progress" },
+  { key: "excelIntegration", label: "Excel Integration" },
   { key: "scaffolding", label: "Scaffolding" },
   { key: "insulation", label: "Insulation" },
-  { key: "planning", label: "Planning & Progress" },
-  { key: "dailyReports", label: "Daily Reports" },
-  { key: "manpower", label: "Manpower" },
-  { key: "materials", label: "Materials" },
   { key: "quality", label: "QA/QC" },
   { key: "punchlist", label: "Punch List" },
-  { key: "hse", label: "HSE" },
-  { key: "commercial", label: "Commercial" },
-  { key: "documents", label: "Documents" },
+  { key: "manpower", label: "Manpower" },
+  { key: "materials", label: "Materials" },
 ];
 
 export function ProjectDetailView({
   project,
   isActiveWorkspace,
   auditHistory,
+  availableUsers = [],
+  currentUserId,
 }: ProjectDetailViewProps) {
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
   const [selectedAuditLog, setSelectedAuditLog] = useState<AuditLogItem | null>(null);
   const [config, setConfig] = useState<ProjectConfiguration>(project.configuration);
+  const [selectedUserId, setSelectedUserId] = useState("");
+  const [selectedRole, setSelectedRole] = useState<ProjectRole>("supervisor");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const canManage = project.role === "manager";
+  const memberIds = new Set(project.members.map((m) => m.userId));
+  const unassignedUsers = availableUsers.filter((u) => !memberIds.has(u.id));
+
+  function handleAddMember(e: React.FormEvent) {
+    e.preventDefault();
+    const targetUserId = selectedUserId || unassignedUsers[0]?.id;
+    if (!targetUserId) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await assignProjectMemberAction({
+        projectId: project.id,
+        userId: targetUserId,
+        role: selectedRole,
+      });
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.error });
+        return;
+      }
+      setSelectedUserId("");
+      setFeedback({
+        type: "success",
+        text: "Anggota proyek berhasil ditambahkan dan dicatat ke audit trail.",
+      });
+      router.refresh();
+    });
+  }
+
+  function handleChangeMemberRole(userId: string, userName: string, nextRole: ProjectRole) {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await assignProjectMemberAction({
+        projectId: project.id,
+        userId,
+        role: nextRole,
+      });
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.error });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        text: `Role ${userName} diperbarui menjadi ${PROJECT_ROLE_LABELS[nextRole]}.`,
+      });
+      router.refresh();
+    });
+  }
+
+  function handleRemoveMember(userId: string, userName: string) {
+    if (!window.confirm(`Hapus akses ${userName} dari proyek ${project.code}?`)) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await removeProjectMemberAction(project.id, userId);
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.error });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        text: `Akses ${userName} dari proyek ${project.code} berhasil dicabut.`,
+      });
+      router.refresh();
+    });
+  }
 
   function handleSetActive() {
     setFeedback(null);
@@ -323,6 +401,174 @@ export function ProjectDetailView({
               </div>
             </div>
 
+            {/* Calculation Rule (UC-04-B — explicitly separated from Excel mapping profiles) */}
+            <div className="space-y-3 rounded-md border border-blue-200 bg-blue-50/40 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-blue-900">
+                    Calculation Rule Progress (UC-04-B)
+                  </p>
+                  <p className="text-[11px] text-blue-800/80">
+                    Dipisahkan dari Import Profile Excel agar perubahan format workbook tidak mengubah rumus perhitungan.
+                  </p>
+                </div>
+                <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                  <Link href="/excel-integration">Kelola Mapping Excel →</Link>
+                </Button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-700">
+                    Basis Bobot
+                  </label>
+                  <select
+                    disabled={!canManage || isPending}
+                    value={config.calculationRule.weightBasis}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        calculationRule: {
+                          ...prev.calculationRule,
+                          weightBasis: e.target.value as "weight_factor" | "contract_qty",
+                        },
+                      }))
+                    }
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="weight_factor">Weight Factor (WF)</option>
+                    <option value="contract_qty">Contract Quantity</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-700">
+                    Kebijakan Overrun
+                  </label>
+                  <select
+                    disabled={!canManage || isPending}
+                    value={config.calculationRule.overrunPolicy}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        calculationRule: {
+                          ...prev.calculationRule,
+                          overrunPolicy: e.target.value as "warn_and_classify" | "block_overrun",
+                        },
+                      }))
+                    }
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="warn_and_classify">Warning &amp; Klasifikasi</option>
+                    <option value="block_overrun">Blokir Overrun</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-700">
+                    Pemegang Keputusan
+                  </label>
+                  <select
+                    disabled={!canManage || isPending}
+                    value={config.calculationRule.progressApproverRole}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        calculationRule: {
+                          ...prev.calculationRule,
+                          progressApproverRole: e.target.value as "project_control" | "manager",
+                        },
+                      }))
+                    }
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="project_control">Project Control (PC)</option>
+                    <option value="manager">Project Manager (PM)</option>
+                  </select>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  disabled={!canManage || isPending}
+                  checked={config.calculationRule.requireEvidenceForProgress}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      calculationRule: {
+                        ...prev.calculationRule,
+                        requireEvidenceForProgress: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="size-3.5 accent-blue-700"
+                />
+                <span>Wajib melampirkan tautan foto/dokumen evidence saat pengajuan progress (UC-07 A-2)</span>
+              </label>
+            </div>
+
+            {/* Optional Resource Cost Basis (UC-18) */}
+            <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                Basis Tarif Rekap Biaya Sumber Daya — Opsional (UC-18)
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Kosongkan jika tarif belum disepakati; pada halaman Reports akan ditandai{" "}
+                <em>Belum tersedia</em> (tidak dianggap nol).
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-700">
+                    Tarif Manpower / Jam (IDR)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1000"
+                    disabled={!canManage || isPending}
+                    value={config.costBasis.manpowerHourlyRate ?? ""}
+                    placeholder="Contoh: 60000"
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      setConfig((prev) => ({
+                        ...prev,
+                        costBasis: {
+                          ...prev.costBasis,
+                          manpowerHourlyRate: raw === "" ? null : Math.max(0, Number(raw)),
+                        },
+                      }));
+                    }}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-700">
+                    Valuasi Material Default / Unit (IDR)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1000"
+                    disabled={!canManage || isPending}
+                    value={config.costBasis.materialDefaultUnitRate ?? ""}
+                    placeholder="Contoh: 125000"
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      setConfig((prev) => ({
+                        ...prev,
+                        costBasis: {
+                          ...prev.costBasis,
+                          materialDefaultUnitRate: raw === "" ? null : Math.max(0, Number(raw)),
+                        },
+                      }));
+                    }}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div>
               <label htmlFor="cfg-notes" className="mb-1.5 block text-xs font-semibold uppercase text-slate-700">
                 Catatan Konfigurasi / Client Spec
@@ -363,23 +609,125 @@ export function ProjectDetailView({
                 </p>
               </div>
             </div>
-            <Button asChild size="sm" variant="outline" className="shrink-0 whitespace-nowrap">
-              <Link href="/administration">Kelola Akses</Link>
-            </Button>
+            {canManage && (
+              <Button asChild size="sm" variant="outline" className="shrink-0 whitespace-nowrap">
+                <Link href="/administration">Kelola Akun</Link>
+              </Button>
+            )}
           </div>
 
-          <div className="divide-y divide-border">
-            {project.members.map((m) => (
-              <div key={m.userId} className="flex items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">{m.userName}</p>
-                  <p className="truncate font-mono text-xs text-muted-foreground">{m.userEmail}</p>
+          {canManage && (
+            <form
+              onSubmit={handleAddMember}
+              className="mb-4 space-y-2.5 rounded-md border border-slate-200 bg-slate-50/80 p-3"
+            >
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <UserPlus className="size-3.5 text-primary" />
+                Tugaskan Anggota ke Proyek Ini
+              </p>
+              {unassignedUsers.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Semua akun staff aktif sudah terdaftar di proyek ini.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <select
+                    aria-label="Pilih pengguna untuk ditambahkan"
+                    value={selectedUserId || unassignedUsers[0]?.id || ""}
+                    disabled={isPending}
+                    onChange={(e) => setSelectedUserId(e.target.value)}
+                    className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-foreground focus:border-blue-600 focus:outline-none"
+                  >
+                    {unassignedUsers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.email})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Pilih role proyek"
+                      value={selectedRole}
+                      disabled={isPending}
+                      onChange={(e) => setSelectedRole(e.target.value as ProjectRole)}
+                      className="h-9 flex-1 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-foreground focus:border-blue-600 focus:outline-none"
+                    >
+                      {projectRoleValues.map((r) => (
+                        <option key={r} value={r}>
+                          {PROJECT_ROLE_LABELS[r]}
+                        </option>
+                      ))}
+                    </select>
+                    <Button type="submit" size="sm" disabled={isPending} className="shrink-0">
+                      {isPending ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <UserPlus className="size-3.5" />
+                      )}
+                      Tambah
+                    </Button>
+                  </div>
                 </div>
-                <span className="shrink-0 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium capitalize text-slate-700">
-                  {m.role}
-                </span>
-              </div>
-            ))}
+              )}
+            </form>
+          )}
+
+          <div className="divide-y divide-border">
+            {project.members.map((m) => {
+              const isSelf = currentUserId === m.userId;
+              return (
+                <div key={m.userId} className="flex items-center justify-between gap-2 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-foreground">
+                      {m.userName}
+                      {isSelf && (
+                        <span className="ml-1.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                          Anda
+                        </span>
+                      )}
+                    </p>
+                    <p className="truncate font-mono text-xs text-muted-foreground">{m.userEmail}</p>
+                  </div>
+                  {canManage ? (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <select
+                        aria-label={`Role untuk ${m.userName}`}
+                        value={m.role}
+                        disabled={isPending || isSelf}
+                        onChange={(e) =>
+                          handleChangeMemberRole(m.userId, m.userName, e.target.value as ProjectRole)
+                        }
+                        className="h-8 max-w-[148px] rounded border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none disabled:bg-slate-100 disabled:opacity-70"
+                      >
+                        {projectRoleValues.map((r) => (
+                          <option key={r} value={r}>
+                            {PROJECT_ROLE_LABELS[r]}
+                          </option>
+                        ))}
+                      </select>
+                      {!isSelf && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isPending}
+                          onClick={() => handleRemoveMember(m.userId, m.userName)}
+                          aria-label={`Hapus ${m.userName} dari proyek`}
+                          title="Cabut akses dari proyek"
+                          className="h-8 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="shrink-0 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                      {PROJECT_ROLE_LABELS[m.role] ?? m.role}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
       </div>

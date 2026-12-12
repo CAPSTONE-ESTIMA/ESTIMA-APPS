@@ -88,6 +88,18 @@ export async function setActiveProjectForUser(projectId: string) {
 
 export async function createProject(rawInput: ProjectInput) {
   const session = await requireSession();
+  const systemRole = (session.user as { systemRole?: string }).systemRole ?? "member";
+
+  if (systemRole !== "admin") {
+    const myProjects = await findProjectsForUser(session.user.id);
+    const isManager = myProjects.some((p) => p.role === "manager");
+    if (!isManager) {
+      throw new Error(
+        "Akses ditolak: hanya Administrator atau Project Manager yang dapat membuat proyek baru."
+      );
+    }
+  }
+
   const parsed = projectInputSchema.parse(rawInput);
   const created = await createProjectWithOwner(session.user.id, parsed);
 

@@ -70,6 +70,7 @@ export async function assignProjectMemberAction(
   try {
     await assignProjectMember(input);
     revalidatePath("/administration");
+    revalidatePath("/projects", "layout");
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatError(err) };
@@ -83,6 +84,7 @@ export async function removeProjectMemberAction(
   try {
     await removeProjectMember(projectId, userId);
     revalidatePath("/administration");
+    revalidatePath("/projects", "layout");
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatError(err) };

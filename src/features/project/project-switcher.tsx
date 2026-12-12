@@ -47,7 +47,7 @@ export function ProjectSwitcher({ projects, activeProjectId }: ProjectSwitcherPr
           value={activeProjectId ?? ""}
           disabled={isPending}
           onChange={(e) => handleChange(e.target.value)}
-          className="h-9 max-w-[260px] truncate rounded-md border border-slate-300 bg-slate-50 px-3 pr-8 text-sm font-medium text-foreground focus:border-blue-600 focus:bg-white focus:outline-none disabled:opacity-60 sm:max-w-[340px]"
+          className="h-9 max-w-[180px] truncate rounded-md border border-slate-300 bg-slate-50 px-3 pr-8 text-sm font-medium text-foreground focus:border-blue-600 focus:bg-white focus:outline-none disabled:opacity-60 sm:max-w-[220px] xl:max-w-[260px]"
         >
           {projects.map((p) => (
             <option key={p.id} value={p.id}>

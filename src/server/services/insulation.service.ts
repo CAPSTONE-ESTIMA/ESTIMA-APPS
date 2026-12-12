@@ -15,7 +15,7 @@ import {
   type InsulationWorkItem,
 } from "@/features/insulation/schema";
 
-const WRITE_ROLES = ["manager", "planner", "supervisor", "inspector"] as const;
+const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor", "inspector"] as const;
 
 export async function listProjectInsulationWorks(projectId: string): Promise<InsulationWorkItem[]> {
   await requireProjectAccess(projectId);

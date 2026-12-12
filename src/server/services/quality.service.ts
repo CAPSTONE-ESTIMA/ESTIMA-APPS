@@ -15,7 +15,7 @@ import {
   type QaResult,
 } from "@/features/quality/schema";
 
-const WRITE_ROLES = ["manager", "planner", "supervisor", "inspector"] as const;
+const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor", "inspector"] as const;
 
 export async function listProjectQaInspections(projectId: string): Promise<QaInspectionItem[]> {
   await requireProjectAccess(projectId);
