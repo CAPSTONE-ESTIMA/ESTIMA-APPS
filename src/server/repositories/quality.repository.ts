@@ -176,6 +176,45 @@ export async function updateQaResultRecord(
   });
 }
 
+/** Client approval per inspeksi (SCRUM-60), tanpa menyentuh result. */
+export async function updateQaClientApprovalRecord(
+  projectId: string,
+  inspectionId: string,
+  actorId: string,
+  clientApproval: QaClientApproval
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(qaInspections)
+      .where(and(eq(qaInspections.id, inspectionId), eq(qaInspections.projectId, projectId)))
+      .limit(1)
+      .for("update");
+    if (!existing) throw new Error("Data inspeksi QA/QC tidak ditemukan.");
+    if (existing.clientApproval === clientApproval) return existing;
+
+    const [updated] = await tx
+      .update(qaInspections)
+      .set({ clientApproval, updatedAt: new Date() })
+      .where(and(eq(qaInspections.id, inspectionId), eq(qaInspections.projectId, projectId)))
+      .returning();
+
+    await writeAuditEvent(tx, {
+      projectId,
+      actorId,
+      action: "qa.client_approval_changed",
+      entityType: "qa_inspection",
+      entityId: updated.id,
+      before: existing,
+      after: updated,
+      fields: ["clientApproval"],
+      summary: `${describeQa(updated)} · client approval ${QA_CLIENT_APPROVAL_META[existing.clientApproval].label} → ${QA_CLIENT_APPROVAL_META[updated.clientApproval].label}`,
+      metadata: { inspectionCode: updated.inspectionCode, clientApproval: updated.clientApproval },
+    });
+    return updated;
+  });
+}
+
 export async function deleteQaRecord(projectId: string, inspectionId: string, actorId: string) {
   return getDb().transaction(async (tx) => {
     const [deleted] = await tx

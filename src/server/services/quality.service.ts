@@ -4,6 +4,7 @@ import {
   createQaRecord,
   deleteQaRecord,
   listQaByProject,
+  updateQaClientApprovalRecord,
   updateQaRecord,
   updateQaResultRecord,
 } from "@/server/repositories/quality.repository";
@@ -56,6 +57,16 @@ export async function updateQaInspectionResult(
   const parsedResult = z.enum(qaResultValues).parse(result);
   const parsedApproval = clientApproval ? z.enum(qaClientApprovalValues).parse(clientApproval) : undefined;
   return updateQaResultRecord(projectId, inspectionId, session.user.id, parsedResult, parsedApproval);
+}
+
+export async function updateQaInspectionClientApproval(
+  projectId: string,
+  inspectionId: string,
+  clientApproval: QaClientApproval
+) {
+  const { session } = await requireProjectAccess(projectId, [...WRITE_ROLES]);
+  const parsed = z.enum(qaClientApprovalValues).parse(clientApproval);
+  return updateQaClientApprovalRecord(projectId, inspectionId, session.user.id, parsed);
 }
 
 export async function deleteQaInspection(projectId: string, inspectionId: string) {

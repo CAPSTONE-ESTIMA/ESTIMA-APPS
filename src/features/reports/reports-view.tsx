@@ -21,6 +21,7 @@ import type { MaterialItem } from "@/features/materials/schema";
 import type { QaInspectionItem } from "@/features/quality/schema";
 import type { PunchItemRecord } from "@/features/punchlist/schema";
 import { InsulationExportButton } from "@/features/insulation/insulation-export-button";
+import { computeQaPassRate, summarizeClientApproval } from "@/lib/qa-metrics";
 
 interface ReportsViewProps {
   activeProject: ProjectSummary | null;
@@ -137,7 +138,8 @@ export function ReportsView({
     ).toFixed(1)
   );
   const lowStock = materials.filter((m) => m.stockAvailable <= m.minStock).length;
-  const qaPassed = qaInspections.filter((q) => q.result === "passed").length;
+  const qaPass = computeQaPassRate(qaInspections);
+  const qaApproval = summarizeClientApproval(qaInspections);
   const openPunch = punchItems.filter((p) => p.status !== "closed").length;
   const catAOpen = punchItems.filter((p) => p.category === "cat_a" && p.status !== "closed").length;
 
@@ -231,7 +233,7 @@ export function ReportsView({
     {
       title: "QA/QC Inspection & NCR Report",
       desc: "Daftar RFI & NCR, referensi unit, inspector, hasil verifikasi, dan status Client Approval.",
-      count: `${qaInspections.length} dokumen · ${qaPassed} passed`,
+      count: `${qaInspections.length} dokumen · ${qaPass.passed} passed · pass rate ${qaPass.rate === null ? "—" : `${qaPass.rate}%`}`,
       onExport: () =>
         downloadCsv(
           `${code}_qaqc_report_${today}.csv`,
@@ -338,7 +340,12 @@ export function ReportsView({
           <div className="rounded border border-slate-200 bg-slate-50/70 p-4">
             <p className="text-xs font-semibold uppercase text-slate-500">Quality &amp; Handover</p>
             <p className="mt-2 font-mono text-2xl font-semibold text-foreground">
-              {qaPassed}/{qaInspections.length} <span className="text-sm font-normal text-slate-500">Passed</span>
+              {qaPass.rate === null ? "—" : `${qaPass.rate}%`}{" "}
+              <span className="text-sm font-normal text-slate-500">Pass rate</span>
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {qaPass.passed}/{qaPass.evaluated} RFI passed · client approved{" "}
+              {qaApproval.rate === null ? "—" : `${qaApproval.rate}%`}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               {openPunch} open punch ({catAOpen} Cat A)

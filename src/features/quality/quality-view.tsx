@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { summarizeQaByDiscipline } from "@/lib/qa-metrics";
+import { computeQaPassRate, summarizeClientApproval, summarizeQaByDiscipline } from "@/lib/qa-metrics";
 import type { ProjectSummary } from "@/features/project/schema";
 import {
   QA_CLIENT_APPROVAL_META,
@@ -29,7 +29,7 @@ import {
   type QaRecordType,
   type QaResult,
 } from "./schema";
-import { deleteQaAction, updateQaResultAction } from "./actions";
+import { deleteQaAction, updateQaClientApprovalAction, updateQaResultAction } from "./actions";
 import { QaFormModal } from "./qa-form-modal";
 
 interface QualityViewProps {
@@ -67,14 +67,13 @@ export function QualityView({
     const ncrOpen = records.filter(
       (r) => (r.recordType === "ncr" || r.result === "failed") && r.result !== "passed"
     ).length;
-    const passRate = records.length > 0 ? Math.round((passed / records.length) * 100) : 0;
-
     return {
       total: records.length,
       passed,
       pending,
       ncrOpen,
-      passRate,
+      pass: computeQaPassRate(records),
+      approval: summarizeClientApproval(records),
     };
   }, [records]);
 
@@ -157,6 +156,23 @@ export function QualityView({
     });
   }
 
+  function handleApprovalUpdate(item: QaInspectionItem, nextApproval: QaClientApproval) {
+    if (!activeProject || nextApproval === item.clientApproval) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await updateQaClientApprovalAction(activeProject.id, item.id, nextApproval);
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.error });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        text: `Client approval ${item.inspectionCode}: ${QA_CLIENT_APPROVAL_META[nextApproval].label}.`,
+      });
+      router.refresh();
+    });
+  }
+
   function handleDelete(item: QaInspectionItem) {
     if (!activeProject) return;
     if (!window.confirm(`Hapus dokumen ${item.inspectionCode}?`)) return;
@@ -207,7 +223,18 @@ export function QualityView({
           </h2>
           <p className="mt-3 font-mono text-3xl font-semibold text-foreground">{stats.total}</p>
           <p className="mt-2 font-mono text-xs text-muted-foreground">
-            Pass Rate: {stats.passRate}%
+            Pass Rate:{" "}
+            <span data-testid="qa-pass-rate" className="font-semibold text-foreground">
+              {stats.pass.rate === null ? "—" : `${stats.pass.rate}%`}
+            </span>{" "}
+            ({stats.pass.passed}/{stats.pass.evaluated} RFI diperiksa)
+          </p>
+          <p className="mt-1 font-mono text-xs text-muted-foreground">
+            Client Approved:{" "}
+            <span data-testid="qa-approval-rate" className="font-semibold text-foreground">
+              {stats.approval.rate === null ? "—" : `${stats.approval.rate}%`}
+            </span>{" "}
+            · {stats.approval.pending} pending · {stats.approval.rejected} rejected
           </p>
         </section>
 
@@ -278,7 +305,7 @@ export function QualityView({
                     {meta?.label ?? d.discipline}
                   </span>
                   <p className="mt-1.5 font-mono text-xs text-slate-700">
-                    {d.rfiCount} RFI · {d.ncrCount} NCR
+                    {d.rfiCount} RFI · {d.ncrCount} NCR · pass {d.passRate === null ? "—" : `${d.passRate}%`}
                   </p>
                   <p className={cn("mt-0.5 text-[11px]", d.openIssues > 0 ? "font-medium text-red-700" : "text-muted-foreground")}>
                     {d.openIssues} open issue · {d.pending} pending
@@ -480,9 +507,7 @@ export function QualityView({
                             aria-label={`Ubah result ${item.inspectionCode}`}
                             value={item.result}
                             disabled={isPending}
-                            onChange={(e) =>
-                              handleInlineUpdate(item, e.target.value as QaResult, item.clientApproval)
-                            }
+                            onChange={(e) => handleInlineUpdate(item, e.target.value as QaResult)}
                             className={cn(
                               "h-8 rounded border px-2 text-xs font-medium focus:outline-none",
                               resMeta.badgeClass
@@ -507,13 +532,7 @@ export function QualityView({
                             aria-label={`Client approval ${item.inspectionCode}`}
                             value={item.clientApproval}
                             disabled={isPending}
-                            onChange={(e) =>
-                              handleInlineUpdate(
-                                item,
-                                item.result,
-                                e.target.value as QaClientApproval
-                              )
-                            }
+                            onChange={(e) => handleApprovalUpdate(item, e.target.value as QaClientApproval)}
                             className={cn(
                               "h-8 rounded border px-2 text-xs font-medium focus:outline-none",
                               cliMeta.badgeClass
