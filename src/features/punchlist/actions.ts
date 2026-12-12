@@ -6,10 +6,27 @@ import {
   createPunchItem,
   deletePunchItem,
   submitPunchRework,
+  verifyPunchItem,
   updatePunchItem,
   updatePunchItemStatus,
 } from "@/server/services/punchlist.service";
-import type { PunchInput, PunchReworkInput, PunchStatus } from "./schema";
+import type { PunchInput, PunchReworkInput, PunchStatus, PunchVerificationInput } from "./schema";
+
+export async function verifyPunchAction(
+  projectId: string,
+  punchId: string,
+  input: PunchVerificationInput
+): Promise<PunchActionResult> {
+  try {
+    await verifyPunchItem(projectId, punchId, input);
+    revalidatePath("/punchlist");
+    revalidatePath("/dashboard");
+    revalidatePath("/reports");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
 
 export async function submitPunchReworkAction(
   projectId: string,

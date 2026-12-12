@@ -54,3 +54,38 @@ export function canSubmitRework(
   }
   return { ok: true };
 }
+
+/** Statuses an Inspector can verify (SCRUM-63). */
+export const VERIFIABLE_STATUSES = ["ready_for_inspection", "re_inspection"] as const;
+
+export type PunchVerificationOutcome = "close" | "return";
+
+/**
+ * Inspector memverifikasi temuan: close (selesai) atau kembalikan ke rework.
+ * Mengembalikan ke rework wajib disertai catatan.
+ */
+export function canVerifyPunch(
+  item: { status: string },
+  actor: { role: string },
+  outcome: PunchVerificationOutcome,
+  notes: string
+): PunchGuard {
+  if (actor.role !== "inspector" && actor.role !== "manager") {
+    return { ok: false, reason: "Hanya Inspector QA/QC yang dapat memverifikasi temuan." };
+  }
+  if (!(VERIFIABLE_STATUSES as readonly string[]).includes(item.status)) {
+    return { ok: false, reason: "Temuan belum siap diverifikasi (rework belum dikirim) atau sudah closed." };
+  }
+  if (outcome === "return" && notes.trim().length < 5) {
+    return { ok: false, reason: "Alasan pengembalian ke rework minimal 5 karakter." };
+  }
+  return { ok: true };
+}
+
+/** Status "closed" hanya boleh lewat verifikasi Inspector, bukan form/inline umum. */
+export function isManualStatusChangeAllowed(from: string, to: string): PunchGuard {
+  if (to === "closed" && from !== "closed") {
+    return { ok: false, reason: "Penutupan temuan hanya lewat tombol Verifikasi Inspector." };
+  }
+  return { ok: true };
+}

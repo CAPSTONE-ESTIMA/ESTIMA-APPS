@@ -102,6 +102,12 @@ export const punchReworkSchema = z.object({
 });
 export type PunchReworkInput = z.infer<typeof punchReworkSchema>;
 
+export const punchVerificationSchema = z.object({
+  outcome: z.enum(["close", "return"]),
+  notes: z.string().trim().max(1000, "Catatan verifikasi maksimal 1000 karakter.").default(""),
+});
+export type PunchVerificationInput = z.input<typeof punchVerificationSchema>;
+
 export interface PunchAssigneeOption {
   userId: string;
   name: string;
@@ -127,6 +133,9 @@ export interface PunchItemRecord {
   reworkNotes: string | null;
   reworkSubmittedAt: string | null;
   reworkSubmittedByName: string | null;
+  verificationNotes: string | null;
+  closedAt: string | null;
+  closedByName: string | null;
   /** Dihitung server dari due date vs hari ini (WIB) — SCRUM-61. */
   overdue: boolean;
   daysOverdue: number;

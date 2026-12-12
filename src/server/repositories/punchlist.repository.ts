@@ -5,9 +5,11 @@ import { getDb } from "@/server/db";
 import { projectMembers, punchItems, user } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
 import type { PunchInput, PunchStatus } from "@/features/punchlist/schema";
+import { isManualStatusChangeAllowed, type PunchVerificationOutcome } from "@/lib/punch-rules";
 
 const assignee = alias(user, "assignee");
 const reworkBy = alias(user, "rework_by");
+const closer = alias(user, "closer");
 
 export async function listPunchByProject(projectId: string) {
   const rows = await getDb()
@@ -15,13 +17,20 @@ export async function listPunchByProject(projectId: string) {
       item: punchItems,
       assigneeName: assignee.name,
       reworkSubmittedByName: reworkBy.name,
+      closedByName: closer.name,
     })
     .from(punchItems)
     .leftJoin(assignee, eq(assignee.id, punchItems.assigneeUserId))
     .leftJoin(reworkBy, eq(reworkBy.id, punchItems.reworkSubmittedBy))
+    .leftJoin(closer, eq(closer.id, punchItems.closedBy))
     .where(eq(punchItems.projectId, projectId))
     .orderBy(asc(punchItems.dueDate), desc(punchItems.createdAt));
-  return rows.map((r) => ({ ...r.item, assigneeName: r.assigneeName, reworkSubmittedByName: r.reworkSubmittedByName }));
+  return rows.map((r) => ({
+    ...r.item,
+    assigneeName: r.assigneeName,
+    reworkSubmittedByName: r.reworkSubmittedByName,
+    closedByName: r.closedByName,
+  }));
 }
 
 /** Supervisor anggota proyek yang bisa ditugaskan sebagai pelaksana rework (SCRUM-62). */
@@ -145,10 +154,15 @@ export async function updatePunchRecord(
       .where(and(eq(punchItems.id, punchId), eq(punchItems.projectId, projectId)))
       .limit(1)
       .for("update");
+    if (!existing) throw new Error("Punch item tidak ditemukan.");
+    const guard = isManualStatusChangeAllowed(existing.status, input.status);
+    if (!guard.ok) throw new Error(guard.reason);
+    const reopened = existing.status === "closed" && input.status !== "closed";
 
     const [updated] = await tx
       .update(punchItems)
       .set({
+        ...(reopened ? { closedAt: null, closedBy: null } : {}),
         punchCode: code,
         area: input.area.trim(),
         referenceCode: input.referenceCode.trim(),
@@ -195,10 +209,14 @@ export async function updatePunchStatusRecord(
       .where(and(eq(punchItems.id, punchId), eq(punchItems.projectId, projectId)))
       .limit(1)
       .for("update");
+    if (!existing) throw new Error("Punch item tidak ditemukan.");
+    const guard = isManualStatusChangeAllowed(existing.status, status);
+    if (!guard.ok) throw new Error(guard.reason);
+    const reopened = existing.status === "closed" && status !== "closed";
 
     const [updated] = await tx
       .update(punchItems)
-      .set({ status, updatedAt: new Date() })
+      .set({ status, ...(reopened ? { closedAt: null, closedBy: null } : {}), updatedAt: new Date() })
       .where(and(eq(punchItems.id, punchId), eq(punchItems.projectId, projectId)))
       .returning();
 
@@ -215,6 +233,60 @@ export async function updatePunchStatusRecord(
       metadata: { punchCode: updated.punchCode, status },
     });
 
+    return updated;
+  });
+}
+
+/** Inspector: close (catat tanggal & inspector) atau kembalikan ke rework (SCRUM-63). */
+export async function verifyPunchRecord(
+  projectId: string,
+  punchId: string,
+  actorId: string,
+  outcome: PunchVerificationOutcome,
+  notes: string,
+  expectedStatus: string
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(punchItems)
+      .where(and(eq(punchItems.id, punchId), eq(punchItems.projectId, projectId)))
+      .limit(1)
+      .for("update");
+    if (!existing) throw new Error("Punch item tidak ditemukan.");
+    if (existing.status !== expectedStatus) throw new Error("Status punch item sudah berubah. Muat ulang halaman.");
+
+    const now = new Date();
+    const [updated] = await tx
+      .update(punchItems)
+      .set(
+        outcome === "close"
+          ? { status: "closed", closedAt: now, closedBy: actorId, verificationNotes: notes || null, updatedAt: now }
+          : { status: "rework", closedAt: null, closedBy: null, verificationNotes: notes, updatedAt: now }
+      )
+      .where(and(eq(punchItems.id, punchId), eq(punchItems.projectId, projectId)))
+      .returning();
+
+    await writeAuditEvent(tx, {
+      projectId,
+      actorId,
+      action: outcome === "close" ? "punch.closed" : "punch.returned_to_rework",
+      entityType: "punch_item",
+      entityId: updated.id,
+      before: existing,
+      after: updated,
+      fields: ["status", "verificationNotes", "closedAt", "closedBy"],
+      summary:
+        outcome === "close"
+          ? `Punch ${updated.punchCode} diverifikasi & closed`
+          : `Punch ${updated.punchCode} dikembalikan ke rework: ${notes}`,
+      metadata: {
+        punchCode: updated.punchCode,
+        outcome,
+        fromStatus: existing.status,
+        closedAt: updated.closedAt?.toISOString() ?? null,
+      },
+    });
     return updated;
   });
 }

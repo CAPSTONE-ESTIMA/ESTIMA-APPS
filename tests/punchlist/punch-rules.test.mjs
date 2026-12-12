@@ -68,3 +68,23 @@ test("rework notes are required", () => {
   assert.equal(schema.punchReworkSchema.safeParse({ reworkNotes: "ok" }).success, false);
   assert.equal(schema.punchReworkSchema.safeParse({ reworkNotes: "Cladding diganti baru" }).success, true);
 });
+
+test("inspector closes or returns only items ready for verification", () => {
+  const { canVerifyPunch, isManualStatusChangeAllowed } = rules;
+  const ready = { status: "ready_for_inspection" };
+  assert.deepEqual(canVerifyPunch(ready, { role: "inspector" }, "close", ""), { ok: true });
+  assert.equal(canVerifyPunch(ready, { role: "inspector" }, "return", "no").ok, false);
+  assert.equal(canVerifyPunch(ready, { role: "inspector" }, "return", "Sealant belum rapat").ok, true);
+  assert.equal(canVerifyPunch(ready, { role: "supervisor" }, "close", "").ok, false);
+  assert.equal(canVerifyPunch({ status: "rework" }, { role: "inspector" }, "close", "").ok, false);
+  assert.equal(canVerifyPunch({ status: "closed" }, { role: "inspector" }, "close", "").ok, false);
+  assert.equal(canVerifyPunch({ status: "re_inspection" }, { role: "manager" }, "close", "").ok, true);
+  assert.equal(isManualStatusChangeAllowed("open", "closed").ok, false);
+  assert.equal(isManualStatusChangeAllowed("closed", "closed").ok, true);
+  assert.equal(isManualStatusChangeAllowed("closed", "rework").ok, true);
+});
+
+test("verification outcome is validated", () => {
+  assert.equal(schema.punchVerificationSchema.safeParse({ outcome: "close" }).success, true);
+  assert.equal(schema.punchVerificationSchema.safeParse({ outcome: "approve", notes: "" }).success, false);
+});

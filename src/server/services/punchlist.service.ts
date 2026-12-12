@@ -7,16 +7,19 @@ import {
   listPunchAssigneeOptions,
   listPunchByProject,
   submitPunchReworkRecord,
+  verifyPunchRecord,
   updatePunchRecord,
   updatePunchStatusRecord,
 } from "@/server/repositories/punchlist.repository";
-import { canSubmitRework, punchOverdueDays, todayInTimeZone } from "@/lib/punch-rules";
+import { canSubmitRework, canVerifyPunch, punchOverdueDays, todayInTimeZone } from "@/lib/punch-rules";
 import {
   punchInputSchema,
   punchReworkSchema,
+  punchVerificationSchema,
   type PunchAssigneeOption,
   type PunchInput,
   type PunchReworkInput,
+  type PunchVerificationInput,
   type PunchItemRecord,
   type PunchStatus,
 } from "@/features/punchlist/schema";
@@ -46,6 +49,7 @@ export async function listProjectPunchItems(projectId: string): Promise<PunchIte
     overdue: punchOverdueDays(row, today) > 0,
     daysOverdue: punchOverdueDays(row, today),
     reworkSubmittedAt: row.reworkSubmittedAt?.toISOString() ?? null,
+    closedAt: row.closedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }));
@@ -83,6 +87,17 @@ export async function submitPunchRework(projectId: string, punchId: string, rawI
   const guard = canSubmitRework(item, { userId: session.user.id, role: membership.role });
   if (!guard.ok) throw new Error(guard.reason);
   return submitPunchReworkRecord(projectId, punchId, session.user.id, parsed.reworkNotes, item.status);
+}
+
+/** Inspector memverifikasi: close atau kembalikan ke rework (SCRUM-63). */
+export async function verifyPunchItem(projectId: string, punchId: string, rawInput: PunchVerificationInput) {
+  const { session, membership } = await requireProjectAccess(projectId, ["inspector", "manager"]);
+  const parsed = punchVerificationSchema.parse(rawInput);
+  const item = await findPunchById(projectId, punchId);
+  if (!item) throw new Error("Punch item tidak ditemukan.");
+  const guard = canVerifyPunch(item, { role: membership.role }, parsed.outcome, parsed.notes);
+  if (!guard.ok) throw new Error(guard.reason);
+  return verifyPunchRecord(projectId, punchId, session.user.id, parsed.outcome, parsed.notes, item.status);
 }
 
 export async function deletePunchItem(projectId: string, punchId: string) {

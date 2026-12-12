@@ -259,7 +259,9 @@ export function PunchFormModal({
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 {...register("status")}
               >
-                {punchStatusValues.map((st) => (
+                {punchStatusValues
+                  .filter((st) => st !== "closed" || item?.status === "closed")
+                  .map((st) => (
                   <option key={st} value={st}>
                     {PUNCH_STATUS_META[st].label}
                   </option>

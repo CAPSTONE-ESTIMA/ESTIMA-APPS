@@ -497,6 +497,10 @@ export const punchItems = pgTable(
     reworkNotes: text("rework_notes"),
     reworkSubmittedAt: timestamp("rework_submitted_at", { withTimezone: true }),
     reworkSubmittedBy: text("rework_submitted_by").references(() => user.id, { onDelete: "set null" }),
+    /** Verifikasi & closure oleh Inspector (SCRUM-63). */
+    verificationNotes: text("verification_notes"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedBy: text("closed_by").references(() => user.id, { onDelete: "set null" }),
     status: text("status", {
       enum: [
         "open",

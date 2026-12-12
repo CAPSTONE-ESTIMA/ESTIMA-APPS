@@ -13,6 +13,7 @@ import {
   ListChecks,
   AlertTriangle,
   Wrench,
+  BadgeCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -27,9 +28,9 @@ import {
   type PunchItemRecord,
   type PunchStatus,
 } from "./schema";
-import { deletePunchAction, submitPunchReworkAction, updatePunchStatusAction } from "./actions";
+import { deletePunchAction, submitPunchReworkAction, updatePunchStatusAction, verifyPunchAction } from "./actions";
 import { PunchNoteDialog } from "./punch-note-dialog";
-import { canSubmitRework } from "@/lib/punch-rules";
+import { VERIFIABLE_STATUSES, canSubmitRework } from "@/lib/punch-rules";
 import { PunchFormModal } from "./punch-form-modal";
 
 interface PunchlistViewProps {
@@ -55,6 +56,7 @@ export function PunchlistView({ activeProject, items, assignees, currentUserId }
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PunchItemRecord | null>(null);
   const [reworkItem, setReworkItem] = useState<PunchItemRecord | null>(null);
+  const [verifyItem, setVerifyItem] = useState<PunchItemRecord | null>(null);
   const [mineOnly, setMineOnly] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -123,6 +125,7 @@ export function PunchlistView({ activeProject, items, assignees, currentUserId }
   const canWrite = ["manager", "project_control", "planner", "inspector"].includes(activeProject.role);
   const isSupervisor = activeProject.role === "supervisor";
   const actor = { userId: currentUserId, role: activeProject.role };
+  const canVerify = activeProject.role === "inspector" || activeProject.role === "manager";
   const canDelete = activeProject.role === "manager";
 
   function handleInlineStatus(item: PunchItemRecord, nextStatus: PunchStatus) {
@@ -448,6 +451,17 @@ export function PunchlistView({ activeProject, items, assignees, currentUserId }
                             Action: {item.correctiveAction}
                           </p>
                         )}
+                        {item.verificationNotes && (
+                          <p className={cn("mt-1 text-xs", item.status === "closed" ? "text-emerald-700" : "text-red-700")}>
+                            Verifikasi: {item.verificationNotes}
+                          </p>
+                        )}
+                        {item.status === "closed" && item.closedAt && (
+                          <p className="mt-1 font-mono text-[11px] text-emerald-700" data-testid={`punch-closed-${item.punchCode}`}>
+                            Closed {item.closedAt.slice(0, 10)}
+                            {item.closedByName ? ` oleh ${item.closedByName}` : ""}
+                          </p>
+                        )}
                         {item.reworkNotes && (
                           <p className="mt-1 text-xs text-indigo-700">
                             Rework: {item.reworkNotes}
@@ -502,7 +516,9 @@ export function PunchlistView({ activeProject, items, assignees, currentUserId }
                               statusMeta.badgeClass
                             )}
                           >
-                            {punchStatusValues.map((st) => (
+                            {punchStatusValues
+                              .filter((st) => st !== "closed" || item.status === "closed")
+                              .map((st) => (
                               <option key={st} value={st} className="bg-white text-slate-900">
                                 {PUNCH_STATUS_META[st].label}
                               </option>
@@ -517,6 +533,17 @@ export function PunchlistView({ activeProject, items, assignees, currentUserId }
 
                       <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          {canVerify && (VERIFIABLE_STATUSES as readonly string[]).includes(item.status) && (
+                            <Button
+                              size="sm"
+                              disabled={isPending}
+                              onClick={() => setVerifyItem(item)}
+                              data-testid={`punch-verify-${item.punchCode}`}
+                            >
+                              <BadgeCheck className="size-3.5" />
+                              Verifikasi
+                            </Button>
+                          )}
                           {(isSupervisor || activeProject.role === "manager") && canSubmitRework(item, actor).ok && (
                             <Button
                               size="sm"
@@ -563,6 +590,51 @@ export function PunchlistView({ activeProject, items, assignees, currentUserId }
             </table>
           </div>
         </div>
+      )}
+
+      {verifyItem && (
+        <PunchNoteDialog
+          title={`Verifikasi ${verifyItem.punchCode}`}
+          subtitle="Re-inspeksi Inspector QA/QC"
+          label="Catatan verifikasi (wajib bila dikembalikan ke rework)"
+          placeholder="Contoh: Sudah dicek di lapangan, cladding rapat & sealant OK."
+          context={
+            <div className="space-y-1 text-sm text-slate-700">
+              <p>{verifyItem.description}</p>
+              {verifyItem.reworkNotes && <p className="text-xs text-indigo-700">Rework: {verifyItem.reworkNotes}</p>}
+            </div>
+          }
+          onClose={() => setVerifyItem(null)}
+          actions={[
+            {
+              id: "return",
+              label: "Kembalikan ke Rework",
+              variant: "outline",
+              minLength: 5,
+              onSubmit: async (notes) => {
+                const res = await verifyPunchAction(activeProject.id, verifyItem.id, { outcome: "return", notes });
+                if (res.ok) {
+                  setFeedback({ type: "success", text: `Punch ${verifyItem.punchCode} dikembalikan ke rework.` });
+                  router.refresh();
+                }
+                return res.ok ? { ok: true } : res;
+              },
+            },
+            {
+              id: "close",
+              label: "Close (Verified)",
+              minLength: 0,
+              onSubmit: async (notes) => {
+                const res = await verifyPunchAction(activeProject.id, verifyItem.id, { outcome: "close", notes });
+                if (res.ok) {
+                  setFeedback({ type: "success", text: `Punch ${verifyItem.punchCode} diverifikasi & closed.` });
+                  router.refresh();
+                }
+                return res.ok ? { ok: true } : res;
+              },
+            },
+          ]}
+        />
       )}
 
       {reworkItem && (
