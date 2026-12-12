@@ -37,6 +37,7 @@ import { AuditDetailModal } from "@/features/administration/audit-detail-modal";
 import {
   PROJECT_TEMPLATE_LABELS,
   projectTemplateValues,
+  formatCostBasisRate,
   type ProjectConfiguration,
   type ProjectDetail,
   type ProjectTemplate,
@@ -519,8 +520,17 @@ export function ProjectDetailView({
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-700">
-                    Tarif Manpower / Jam (IDR)
+                  <label className="mb-1 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase text-slate-700">
+                    <span>Tarif Manpower / Jam (IDR)</span>
+                    <span
+                      className={
+                        config.costBasis.manpowerHourlyRate === null
+                          ? "rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium normal-case text-amber-800"
+                          : "font-mono text-[10px] font-medium normal-case text-slate-500"
+                      }
+                    >
+                      {formatCostBasisRate(config.costBasis.manpowerHourlyRate)}
+                    </span>
                   </label>
                   <input
                     type="number"
@@ -543,8 +553,17 @@ export function ProjectDetailView({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-700">
-                    Valuasi Material Default / Unit (IDR)
+                  <label className="mb-1 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase text-slate-700">
+                    <span>Valuasi Material Default / Unit (IDR)</span>
+                    <span
+                      className={
+                        config.costBasis.materialDefaultUnitRate === null
+                          ? "rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium normal-case text-amber-800"
+                          : "font-mono text-[10px] font-medium normal-case text-slate-500"
+                      }
+                    >
+                      {formatCostBasisRate(config.costBasis.materialDefaultUnitRate)}
+                    </span>
                   </label>
                   <input
                     type="number"

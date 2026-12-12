@@ -52,6 +52,33 @@ function sanitizeSnapshot(
   return clean;
 }
 
+/**
+ * Flattens nested plain objects into dot-path keys (e.g. `calculationRule.overrunPolicy`)
+ * so configuration diffs are reported per field instead of per group object.
+ * Arrays and Dates are treated as leaf values.
+ */
+export function flattenAuditSnapshot(
+  value: Record<string, unknown> | null | undefined,
+  prefix = ""
+): Record<string, unknown> {
+  const flat: Record<string, unknown> = {};
+  if (!value) return flat;
+  for (const [key, child] of Object.entries(value)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (child && typeof child === "object" && !Array.isArray(child) && !(child instanceof Date)) {
+      const nested = flattenAuditSnapshot(child as Record<string, unknown>, path);
+      if (Object.keys(nested).length === 0) {
+        flat[path] = {};
+      } else {
+        Object.assign(flat, nested);
+      }
+    } else {
+      flat[path] = child;
+    }
+  }
+  return flat;
+}
+
 export function formatAuditValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "Ya" : "Tidak";
@@ -258,6 +285,12 @@ export function extractAuditChanges(
 }
 
 export function humanizeAuditField(field: string): string {
+  if (field.includes(".")) {
+    return field
+      .split(".")
+      .map((part) => humanizeAuditField(part))
+      .join(" › ");
+  }
   return field
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[_-]+/g, " ")

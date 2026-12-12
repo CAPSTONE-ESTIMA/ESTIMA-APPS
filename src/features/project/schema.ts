@@ -19,46 +19,166 @@ export const PROJECT_TEMPLATE_LABELS: Record<ProjectTemplate, string> = {
   shutdown_maintenance: "Plant Turnaround / Shutdown Maintenance",
 };
 
+/**
+ * 9 modul inti yang dapat diaktifkan/nonaktifkan per proyek (PRD 4.2 kelompok 1).
+ */
+export const coreModuleKeys = [
+  "wbs",
+  "planning",
+  "excelIntegration",
+  "scaffolding",
+  "insulation",
+  "quality",
+  "punchlist",
+  "manpower",
+  "materials",
+] as const;
+export type CoreModuleKey = (typeof coreModuleKeys)[number];
+
+export const weightBasisValues = ["weight_factor", "contract_qty"] as const;
+export const overrunPolicyValues = ["warn_and_classify", "block_overrun"] as const;
+export const progressApproverRoleValues = ["project_control", "manager"] as const;
+
+export type WeightBasis = (typeof weightBasisValues)[number];
+export type OverrunPolicy = (typeof overrunPolicyValues)[number];
+export type ProgressApproverRole = (typeof progressApproverRoleValues)[number];
+
+const enabledModulesSchema = z.object(
+  Object.fromEntries(coreModuleKeys.map((key) => [key, z.boolean().default(true)])) as Record<
+    CoreModuleKey,
+    z.ZodDefault<z.ZodBoolean>
+  >
+);
+
+/** Kelompok 2 — Calculation Rule Progress (terpisah dari Excel mapping profile). */
+export const calculationRuleSchema = z.object({
+  weightBasis: z.enum(weightBasisValues).default("weight_factor"),
+  overrunPolicy: z.enum(overrunPolicyValues).default("warn_and_classify"),
+  progressApproverRole: z.enum(progressApproverRoleValues).default("project_control"),
+  requireEvidenceForProgress: z.boolean().default(true),
+});
+
+const nullableRate = z
+  .number({ error: "Tarif harus berupa angka." })
+  .min(0, "Tarif tidak boleh negatif.")
+  .max(1_000_000_000_000, "Tarif terlalu besar.")
+  .nullable()
+  .default(null);
+
+/**
+ * Kelompok 3 — Basis tarif rekap biaya (opsional, IDR).
+ * `null` berarti "Belum tersedia" dan tidak boleh diasumsikan nol.
+ */
+export const costBasisSchema = z.object({
+  manpowerHourlyRate: nullableRate,
+  materialDefaultUnitRate: nullableRate,
+});
+
 export const projectConfigSchema = z.object({
   template: z.enum(projectTemplateValues).default("scaffolding_insulation"),
   defaultUnit: z.enum(["m2", "m3", "m"]).default("m2"),
-  scaffoldInspectionCycleDays: z.number().int().min(1).max(30).default(7),
-  enabledModules: z
-    .object({
-      scaffolding: z.boolean().default(true),
-      insulation: z.boolean().default(true),
-      planning: z.boolean().default(true),
-      dailyReports: z.boolean().default(true),
-      manpower: z.boolean().default(true),
-      materials: z.boolean().default(true),
-      quality: z.boolean().default(true),
-      punchlist: z.boolean().default(true),
-      hse: z.boolean().default(true),
-      commercial: z.boolean().default(true),
-      documents: z.boolean().default(true),
-    })
-    .default({
-      scaffolding: true,
-      insulation: true,
-      planning: true,
-      dailyReports: true,
-      manpower: true,
-      materials: true,
-      quality: true,
-      punchlist: true,
-      hse: true,
-      commercial: true,
-      documents: true,
-    }),
-  notes: z.string().trim().max(500).default(""),
+  scaffoldInspectionCycleDays: z
+    .number()
+    .int("Siklus inspeksi harus bilangan bulat.")
+    .min(1, "Siklus inspeksi minimal 1 hari.")
+    .max(30, "Siklus inspeksi maksimal 30 hari.")
+    .default(7),
+  enabledModules: enabledModulesSchema.default(
+    () => Object.fromEntries(coreModuleKeys.map((key) => [key, true])) as Record<CoreModuleKey, boolean>
+  ),
+  calculationRule: calculationRuleSchema.default(() => calculationRuleSchema.parse({})),
+  costBasis: costBasisSchema.default(() => costBasisSchema.parse({})),
+  notes: z.string().trim().max(500, "Catatan maksimal 500 karakter.").default(""),
 });
 
 export type ProjectConfiguration = z.infer<typeof projectConfigSchema>;
+export type CalculationRule = z.infer<typeof calculationRuleSchema>;
+export type CostBasis = z.infer<typeof costBasisSchema>;
 
-export function normalizeProjectConfig(raw: Record<string, unknown> | null | undefined): ProjectConfiguration {
-  const parsed = projectConfigSchema.safeParse(raw ?? {});
-  if (parsed.success) return parsed.data;
+export function getDefaultProjectConfig(): ProjectConfiguration {
   return projectConfigSchema.parse({});
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function pickValid<T>(schema: z.ZodType<T>, value: unknown, fallback: T): T {
+  const parsed = schema.safeParse(value);
+  return parsed.success ? parsed.data : fallback;
+}
+
+/**
+ * Normalisasi konfigurasi tersimpan (JSONB) secara toleran per-field, sehingga satu
+ * nilai legacy/korup tidak mereset seluruh konfigurasi ke default.
+ */
+export function normalizeProjectConfig(
+  raw: Record<string, unknown> | null | undefined
+): ProjectConfiguration {
+  const defaults = getDefaultProjectConfig();
+  const source = asRecord(raw);
+  const shape = projectConfigSchema.shape;
+
+  const rawModules = asRecord(source.enabledModules);
+  const enabledModules = { ...defaults.enabledModules };
+  for (const key of coreModuleKeys) {
+    if (typeof rawModules[key] === "boolean") enabledModules[key] = rawModules[key];
+  }
+
+  const rawRule = asRecord(source.calculationRule);
+  const ruleShape = calculationRuleSchema.shape;
+  const calculationRule: CalculationRule = {
+    weightBasis: pickValid(ruleShape.weightBasis, rawRule.weightBasis, defaults.calculationRule.weightBasis),
+    overrunPolicy: pickValid(
+      ruleShape.overrunPolicy,
+      rawRule.overrunPolicy,
+      defaults.calculationRule.overrunPolicy
+    ),
+    progressApproverRole: pickValid(
+      ruleShape.progressApproverRole,
+      rawRule.progressApproverRole,
+      defaults.calculationRule.progressApproverRole
+    ),
+    requireEvidenceForProgress: pickValid(
+      ruleShape.requireEvidenceForProgress,
+      rawRule.requireEvidenceForProgress,
+      defaults.calculationRule.requireEvidenceForProgress
+    ),
+  };
+
+  const rawCost = asRecord(source.costBasis);
+  const costBasis: CostBasis = {
+    manpowerHourlyRate: pickValid(nullableRate, rawCost.manpowerHourlyRate ?? null, null),
+    materialDefaultUnitRate: pickValid(nullableRate, rawCost.materialDefaultUnitRate ?? null, null),
+  };
+
+  return {
+    template: pickValid(shape.template, source.template, defaults.template),
+    defaultUnit: pickValid(shape.defaultUnit, source.defaultUnit, defaults.defaultUnit),
+    scaffoldInspectionCycleDays: pickValid(
+      shape.scaffoldInspectionCycleDays,
+      source.scaffoldInspectionCycleDays,
+      defaults.scaffoldInspectionCycleDays
+    ),
+    enabledModules,
+    calculationRule,
+    costBasis,
+    notes: pickValid(shape.notes, source.notes, defaults.notes),
+  };
+}
+
+/**
+ * Format tarif opsional: `null` ditampilkan sebagai "Belum tersedia" (bukan Rp 0).
+ */
+export function formatCostBasisRate(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "Belum tersedia";
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(value);
 }
 
 export const projectInputSchema = z
