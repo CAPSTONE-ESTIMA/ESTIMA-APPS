@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, projectDocuments } from "@/server/db/schema";
+import { projectDocuments } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { DocumentInput, DocumentStatus } from "@/features/documents/schema";
 
 export async function listDocumentsByProject(projectId: string) {
@@ -37,12 +38,13 @@ export async function createDocumentRecord(
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "document.created",
       entityType: "project_document",
       entityId: created.id,
+      after: created,
       metadata: { docNumber: created.docNumber, revision: created.revision },
     });
     return created;
@@ -57,6 +59,13 @@ export async function updateDocumentRecord(
 ) {
   const code = input.docNumber.trim().toUpperCase();
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(projectDocuments)
+      .where(and(eq(projectDocuments.id, docId), eq(projectDocuments.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(projectDocuments)
       .set({
@@ -76,12 +85,14 @@ export async function updateDocumentRecord(
       .returning();
     if (!updated) throw new Error("Dokumen tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "document.updated",
       entityType: "project_document",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { docNumber: updated.docNumber, revision: updated.revision, status: updated.status },
     });
     return updated;
@@ -95,6 +106,13 @@ export async function updateDocumentStatusRecord(
   status: DocumentStatus
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(projectDocuments)
+      .where(and(eq(projectDocuments.id, docId), eq(projectDocuments.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(projectDocuments)
       .set({ status, updatedAt: new Date() })
@@ -102,12 +120,14 @@ export async function updateDocumentStatusRecord(
       .returning();
     if (!updated) throw new Error("Dokumen tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "document.status_changed",
       entityType: "project_document",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { docNumber: updated.docNumber, status },
     });
     return updated;
@@ -122,12 +142,13 @@ export async function deleteDocumentRecord(projectId: string, docId: string, act
       .returning();
     if (!deleted) throw new Error("Dokumen tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "document.deleted",
       entityType: "project_document",
       entityId: deleted.id,
+      before: deleted,
       metadata: { docNumber: deleted.docNumber },
     });
     return deleted;

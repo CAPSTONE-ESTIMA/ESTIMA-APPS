@@ -155,6 +155,17 @@ export function computeAuditDiff(
   };
 }
 
+/**
+ * Picks a human-readable identifier from a snapshot: `code`, any `*Code` field
+ * (e.g. `materialCode`, `reportCode`), then name/email/title.
+ */
+export function pickEntityLabel(snapshot: Record<string, unknown>): unknown {
+  if (snapshot.code) return snapshot.code;
+  const codeKey = Object.keys(snapshot).find((key) => /^[a-z]+Code$/.test(key) && snapshot[key]);
+  if (codeKey) return snapshot[codeKey];
+  return snapshot.name ?? snapshot.email ?? snapshot.title ?? null;
+}
+
 export interface BuildAuditMetadataInput {
   action: string;
   entityType: string;
@@ -195,22 +206,12 @@ export function buildAuditMetadata(input: BuildAuditMetadataInput): AuditStructu
     }
   } else if (!derivedSummary) {
     if (cleanAfter && !cleanBefore) {
-      const label =
-        cleanAfter.code ??
-        cleanAfter.scaffoldCode ??
-        cleanAfter.name ??
-        cleanAfter.email ??
-        cleanAfter.title;
+      const label = pickEntityLabel(cleanAfter);
       derivedSummary = label
         ? `Membuat ${input.entityType} (${formatAuditValue(label)})`
         : `Membuat ${input.entityType}`;
     } else if (cleanBefore && !cleanAfter) {
-      const label =
-        cleanBefore.code ??
-        cleanBefore.scaffoldCode ??
-        cleanBefore.name ??
-        cleanBefore.email ??
-        cleanBefore.title;
+      const label = pickEntityLabel(cleanBefore);
       derivedSummary = label
         ? `Menghapus ${input.entityType} (${formatAuditValue(label)})`
         : `Menghapus ${input.entityType}`;

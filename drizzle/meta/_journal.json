@@ -57,6 +57,13 @@
       "when": 1795718846541,
       "tag": "0008_skinny_red_ghost",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795718847541,
+      "tag": "0009_audit_logs_append_only",
+      "breakpoints": true
     }
   ]
 }

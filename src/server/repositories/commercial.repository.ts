@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, commercialItems } from "@/server/db/schema";
+import { commercialItems } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { CommercialInput, CommercialStatus } from "@/features/commercial/schema";
 
 export async function listCommercialByProject(projectId: string) {
@@ -37,12 +38,13 @@ export async function createCommercialRecord(
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "commercial.created",
       entityType: "commercial_item",
       entityId: created.id,
+      after: created,
       metadata: { itemCode: created.itemCode, itemType: created.itemType },
     });
     return created;
@@ -57,6 +59,13 @@ export async function updateCommercialRecord(
 ) {
   const code = input.itemCode.trim().toUpperCase();
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(commercialItems)
+      .where(and(eq(commercialItems.id, itemId), eq(commercialItems.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(commercialItems)
       .set({
@@ -76,12 +85,14 @@ export async function updateCommercialRecord(
       .returning();
     if (!updated) throw new Error("Item commercial tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "commercial.updated",
       entityType: "commercial_item",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { itemCode: updated.itemCode, status: updated.status },
     });
     return updated;
@@ -95,6 +106,13 @@ export async function updateCommercialStatusRecord(
   status: CommercialStatus
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(commercialItems)
+      .where(and(eq(commercialItems.id, itemId), eq(commercialItems.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(commercialItems)
       .set({ status, updatedAt: new Date() })
@@ -102,12 +120,14 @@ export async function updateCommercialStatusRecord(
       .returning();
     if (!updated) throw new Error("Item commercial tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "commercial.status_changed",
       entityType: "commercial_item",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { itemCode: updated.itemCode, status },
     });
     return updated;
@@ -122,12 +142,13 @@ export async function deleteCommercialRecord(projectId: string, itemId: string, 
       .returning();
     if (!deleted) throw new Error("Item commercial tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "commercial.deleted",
       entityType: "commercial_item",
       entityId: deleted.id,
+      before: deleted,
       metadata: { itemCode: deleted.itemCode },
     });
     return deleted;

@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, manpowerRecords } from "@/server/db/schema";
+import { manpowerRecords } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { ManpowerInput, ManpowerStatus } from "@/features/manpower/schema";
 
 export async function listManpowerByProject(projectId: string) {
@@ -40,12 +41,13 @@ export async function createManpowerRecord(
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "manpower.created",
       entityType: "manpower",
       entityId: created.id,
+      after: created,
       metadata: { employeeCode: created.employeeCode, fullName: created.fullName },
     });
 
@@ -62,6 +64,13 @@ export async function updateManpowerRecord(
   const code = input.employeeCode.trim().toUpperCase();
 
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(manpowerRecords)
+      .where(and(eq(manpowerRecords.id, recordId), eq(manpowerRecords.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(manpowerRecords)
       .set({
@@ -84,12 +93,14 @@ export async function updateManpowerRecord(
 
     if (!updated) throw new Error("Data personel tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "manpower.updated",
       entityType: "manpower",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { employeeCode: updated.employeeCode, status: updated.status },
     });
 
@@ -104,6 +115,13 @@ export async function updateManpowerStatusRecord(
   status: ManpowerStatus
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(manpowerRecords)
+      .where(and(eq(manpowerRecords.id, recordId), eq(manpowerRecords.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(manpowerRecords)
       .set({ status, updatedAt: new Date() })
@@ -112,12 +130,14 @@ export async function updateManpowerStatusRecord(
 
     if (!updated) throw new Error("Data personel tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "manpower.status_changed",
       entityType: "manpower",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { employeeCode: updated.employeeCode, status },
     });
 
@@ -134,12 +154,13 @@ export async function deleteManpowerRecord(projectId: string, recordId: string, 
 
     if (!deleted) throw new Error("Data personel tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "manpower.deleted",
       entityType: "manpower",
       entityId: deleted.id,
+      before: deleted,
       metadata: { employeeCode: deleted.employeeCode },
     });
 

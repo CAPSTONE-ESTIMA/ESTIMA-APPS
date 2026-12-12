@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, insulationWorks } from "@/server/db/schema";
+import { insulationWorks } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { InsulationInput, InsulationStatus } from "@/features/insulation/schema";
 
 export async function listInsulationByProject(projectId: string) {
@@ -42,12 +43,13 @@ export async function createInsulationRecord(
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "insulation.created",
       entityType: "insulation_work",
       entityId: created.id,
+      after: created,
       metadata: {
         workCode: created.workCode,
         status: created.status,
@@ -68,6 +70,13 @@ export async function updateInsulationRecord(
   const normalizedCode = input.workCode.trim().toUpperCase();
 
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(insulationWorks)
+      .where(and(eq(insulationWorks.id, workId), eq(insulationWorks.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(insulationWorks)
       .set({
@@ -92,12 +101,14 @@ export async function updateInsulationRecord(
 
     if (!updated) throw new Error("Item insulasi tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "insulation.updated",
       entityType: "insulation_work",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: {
         workCode: updated.workCode,
         status: updated.status,
@@ -117,6 +128,13 @@ export async function updateInsulationStatusRecord(
   progressPercent: number
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(insulationWorks)
+      .where(and(eq(insulationWorks.id, workId), eq(insulationWorks.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(insulationWorks)
       .set({
@@ -129,12 +147,14 @@ export async function updateInsulationStatusRecord(
 
     if (!updated) throw new Error("Item insulasi tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "insulation.status_changed",
       entityType: "insulation_work",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: {
         workCode: updated.workCode,
         status,
@@ -155,12 +175,13 @@ export async function deleteInsulationRecord(projectId: string, workId: string, 
 
     if (!deleted) throw new Error("Item insulasi tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "insulation.deleted",
       entityType: "insulation_work",
       entityId: deleted.id,
+      before: deleted,
       metadata: {
         workCode: deleted.workCode,
       },

@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, hseRecords } from "@/server/db/schema";
+import { hseRecords } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { HseInput, HseStatus } from "@/features/hse/schema";
 
 export async function listHseByProject(projectId: string) {
@@ -33,12 +34,13 @@ export async function createHseRecord(projectId: string, actorId: string, input:
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "hse.created",
       entityType: "hse_record",
       entityId: created.id,
+      after: created,
       metadata: { recordCode: created.recordCode, recordType: created.recordType },
     });
     return created;
@@ -53,6 +55,13 @@ export async function updateHseRecord(
 ) {
   const code = input.recordCode.trim().toUpperCase();
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(hseRecords)
+      .where(and(eq(hseRecords.id, recordId), eq(hseRecords.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(hseRecords)
       .set({
@@ -72,12 +81,14 @@ export async function updateHseRecord(
       .returning();
     if (!updated) throw new Error("Data HSE tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "hse.updated",
       entityType: "hse_record",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { recordCode: updated.recordCode, status: updated.status },
     });
     return updated;
@@ -91,6 +102,13 @@ export async function updateHseStatusRecord(
   status: HseStatus
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(hseRecords)
+      .where(and(eq(hseRecords.id, recordId), eq(hseRecords.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(hseRecords)
       .set({ status, updatedAt: new Date() })
@@ -98,12 +116,14 @@ export async function updateHseStatusRecord(
       .returning();
     if (!updated) throw new Error("Data HSE tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "hse.status_changed",
       entityType: "hse_record",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { recordCode: updated.recordCode, status },
     });
     return updated;
@@ -118,12 +138,13 @@ export async function deleteHseRecord(projectId: string, recordId: string, actor
       .returning();
     if (!deleted) throw new Error("Data HSE tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "hse.deleted",
       entityType: "hse_record",
       entityId: deleted.id,
+      before: deleted,
       metadata: { recordCode: deleted.recordCode },
     });
     return deleted;

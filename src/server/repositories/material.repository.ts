@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { auditLogs, materials } from "@/server/db/schema";
+import { materials } from "@/server/db/schema";
+import { writeAuditEvent } from "@/server/services/audit.service";
 import type { MaterialInput, MaterialLifecycle } from "@/features/materials/schema";
 
 export async function listMaterialsByProject(projectId: string) {
@@ -39,12 +40,13 @@ export async function createMaterialRecord(
       })
       .returning();
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "material.created",
       entityType: "material",
       entityId: created.id,
+      after: created,
       metadata: {
         materialCode: created.materialCode,
         stockAvailable: created.stockAvailable,
@@ -64,6 +66,13 @@ export async function updateMaterialRecord(
   const code = input.materialCode.trim().toUpperCase();
 
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(materials)
+      .where(and(eq(materials.id, materialId), eq(materials.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(materials)
       .set({
@@ -85,12 +94,14 @@ export async function updateMaterialRecord(
 
     if (!updated) throw new Error("Material tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "material.updated",
       entityType: "material",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: {
         materialCode: updated.materialCode,
         stockAvailable: updated.stockAvailable,
@@ -109,6 +120,13 @@ export async function updateMaterialLifecycleRecord(
   lifecycleStatus: MaterialLifecycle
 ) {
   return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(materials)
+      .where(and(eq(materials.id, materialId), eq(materials.projectId, projectId)))
+      .limit(1)
+      .for("update");
+
     const [updated] = await tx
       .update(materials)
       .set({ lifecycleStatus, updatedAt: new Date() })
@@ -117,12 +135,14 @@ export async function updateMaterialLifecycleRecord(
 
     if (!updated) throw new Error("Material tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "material.lifecycle_changed",
       entityType: "material",
       entityId: updated.id,
+      before: existing,
+      after: updated,
       metadata: { materialCode: updated.materialCode, lifecycleStatus },
     });
 
@@ -139,12 +159,13 @@ export async function deleteMaterialRecord(projectId: string, materialId: string
 
     if (!deleted) throw new Error("Material tidak ditemukan.");
 
-    await tx.insert(auditLogs).values({
+    await writeAuditEvent(tx, {
       projectId,
       actorId,
       action: "material.deleted",
       entityType: "material",
       entityId: deleted.id,
+      before: deleted,
       metadata: { materialCode: deleted.materialCode },
     });
 
