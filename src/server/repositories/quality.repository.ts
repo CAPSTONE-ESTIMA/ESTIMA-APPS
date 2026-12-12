@@ -3,7 +3,21 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { qaInspections } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
-import type { QaClientApproval, QaInput, QaResult } from "@/features/quality/schema";
+import {
+  QA_CLIENT_APPROVAL_META,
+  QA_DISCIPLINE_META,
+  QA_RESULT_META,
+  type QaClientApproval,
+  type QaInput,
+  type QaResult,
+} from "@/features/quality/schema";
+
+function describeQa(row: { recordType: string; inspectionCode: string; discipline: string; result: string }) {
+  const type = row.recordType === "ncr" ? "NCR" : "RFI";
+  const discipline = QA_DISCIPLINE_META[row.discipline as keyof typeof QA_DISCIPLINE_META]?.label ?? row.discipline;
+  const result = QA_RESULT_META[row.result as keyof typeof QA_RESULT_META]?.label ?? row.result;
+  return `${type} ${row.inspectionCode} (${discipline}) · result ${result}`;
+}
 
 export async function listQaByProject(projectId: string) {
   return getDb()
@@ -44,9 +58,11 @@ export async function createQaRecord(projectId: string, actorId: string, input: 
       entityType: "qa_inspection",
       entityId: created.id,
       after: created,
+      summary: `${describeQa(created)} diregistrasi`,
       metadata: {
         inspectionCode: created.inspectionCode,
         recordType: created.recordType,
+        discipline: created.discipline,
         result: created.result,
       },
     });
@@ -101,6 +117,7 @@ export async function updateQaRecord(
       entityId: updated.id,
       before: existing,
       after: updated,
+      summary: `${describeQa(updated)} diperbarui`,
       metadata: {
         inspectionCode: updated.inspectionCode,
         result: updated.result,
@@ -147,6 +164,7 @@ export async function updateQaResultRecord(
       entityId: updated.id,
       before: existing,
       after: updated,
+      summary: `${describeQa(updated)} · client ${QA_CLIENT_APPROVAL_META[updated.clientApproval].label}`,
       metadata: {
         inspectionCode: updated.inspectionCode,
         result: updated.result,
@@ -154,6 +172,45 @@ export async function updateQaResultRecord(
       },
     });
 
+    return updated;
+  });
+}
+
+/** Client approval per inspeksi (SCRUM-60), tanpa menyentuh result. */
+export async function updateQaClientApprovalRecord(
+  projectId: string,
+  inspectionId: string,
+  actorId: string,
+  clientApproval: QaClientApproval
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(qaInspections)
+      .where(and(eq(qaInspections.id, inspectionId), eq(qaInspections.projectId, projectId)))
+      .limit(1)
+      .for("update");
+    if (!existing) throw new Error("Data inspeksi QA/QC tidak ditemukan.");
+    if (existing.clientApproval === clientApproval) return existing;
+
+    const [updated] = await tx
+      .update(qaInspections)
+      .set({ clientApproval, updatedAt: new Date() })
+      .where(and(eq(qaInspections.id, inspectionId), eq(qaInspections.projectId, projectId)))
+      .returning();
+
+    await writeAuditEvent(tx, {
+      projectId,
+      actorId,
+      action: "qa.client_approval_changed",
+      entityType: "qa_inspection",
+      entityId: updated.id,
+      before: existing,
+      after: updated,
+      fields: ["clientApproval"],
+      summary: `${describeQa(updated)} · client approval ${QA_CLIENT_APPROVAL_META[existing.clientApproval].label} → ${QA_CLIENT_APPROVAL_META[updated.clientApproval].label}`,
+      metadata: { inspectionCode: updated.inspectionCode, clientApproval: updated.clientApproval },
+    });
     return updated;
   });
 }

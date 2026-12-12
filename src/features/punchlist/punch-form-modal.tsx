@@ -13,6 +13,7 @@ import {
   punchInputSchema,
   punchPriorityValues,
   punchStatusValues,
+  type PunchAssigneeOption,
   type PunchInput,
   type PunchItemRecord,
 } from "./schema";
@@ -21,6 +22,7 @@ import { createPunchAction, updatePunchAction } from "./actions";
 interface PunchFormModalProps {
   projectId: string;
   item?: PunchItemRecord | null;
+  assignees: PunchAssigneeOption[];
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -28,6 +30,7 @@ interface PunchFormModalProps {
 export function PunchFormModal({
   projectId,
   item,
+  assignees,
   onClose,
   onSuccess,
 }: PunchFormModalProps) {
@@ -52,6 +55,7 @@ export function PunchFormModal({
           picName: item.picName,
           dueDate: item.dueDate,
           correctiveAction: item.correctiveAction ?? "",
+          assigneeUserId: item.assigneeUserId ?? "",
           status: item.status,
         }
       : {
@@ -64,6 +68,7 @@ export function PunchFormModal({
           picName: "",
           dueDate: today,
           correctiveAction: "",
+          assigneeUserId: "",
           status: "open",
         },
   });
@@ -254,13 +259,37 @@ export function PunchFormModal({
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 {...register("status")}
               >
-                {punchStatusValues.map((st) => (
+                {punchStatusValues
+                  .filter((st) => st !== "closed" || item?.status === "closed")
+                  .map((st) => (
                   <option key={st} value={st}>
                     {PUNCH_STATUS_META[st].label}
                   </option>
                 ))}
               </select>
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="pl-assignee" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-700">
+              Ditugaskan ke Supervisor (pelaksana rework)
+            </label>
+            <select
+              id="pl-assignee"
+              className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+              {...register("assigneeUserId")}
+            >
+              <option value="">— Belum ditugaskan —</option>
+              {assignees.map((a) => (
+                <option key={a.userId} value={a.userId}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Hanya Supervisor yang ditugaskan yang bisa mengisi rework & mengirim temuan ke verifikasi Inspector.
+              {assignees.length === 0 && " Belum ada anggota proyek dengan role Supervisor."}
+            </p>
           </div>
 
           <div>

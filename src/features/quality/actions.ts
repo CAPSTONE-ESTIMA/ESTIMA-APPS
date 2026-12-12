@@ -6,6 +6,7 @@ import {
   createQaInspection,
   deleteQaInspection,
   updateQaInspection,
+  updateQaInspectionClientApproval,
   updateQaInspectionResult,
 } from "@/server/services/quality.service";
 import type { QaClientApproval, QaInput, QaResult } from "./schema";
@@ -67,6 +68,22 @@ export async function updateQaResultAction(
     await updateQaInspectionResult(projectId, inspectionId, result, clientApproval);
     revalidatePath("/quality");
     revalidatePath("/dashboard");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function updateQaClientApprovalAction(
+  projectId: string,
+  inspectionId: string,
+  clientApproval: QaClientApproval
+): Promise<QaActionResult> {
+  try {
+    await updateQaInspectionClientApproval(projectId, inspectionId, clientApproval);
+    revalidatePath("/quality");
+    revalidatePath("/dashboard");
+    revalidatePath("/reports");
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatError(err) };

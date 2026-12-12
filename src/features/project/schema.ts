@@ -50,12 +50,44 @@ const enabledModulesSchema = z.object(
   >
 );
 
+/**
+ * Default faktor luas insulasi — sama dengan DEFAULT_SURFACE_RULE di src/lib/insulation-surface.ts
+ * (ditulis ulang di sini agar modul ini tetap bisa di-load langsung oleh node --test).
+ */
+const DEFAULT_SURFACE_RULE = {
+  fittingFactorSmall: 1.5,
+  fittingFactorLarge: 1.35,
+  fittingThresholdInch: 6,
+  valveFactor: 2,
+} as const;
+
+const surfaceMultiplierSchema = z
+  .number({ error: "Faktor harus berupa angka." })
+  .min(0.1, "Faktor minimal 0,1.")
+  .max(10, "Faktor maksimal 10.");
+
+export const insulationSurfaceRuleSchema = z.object({
+  fittingFactorSmall: surfaceMultiplierSchema.default(DEFAULT_SURFACE_RULE.fittingFactorSmall),
+  fittingFactorLarge: surfaceMultiplierSchema.default(DEFAULT_SURFACE_RULE.fittingFactorLarge),
+  fittingThresholdInch: z
+    .number({ error: "Batas ukuran harus berupa angka." })
+    .min(0.5, "Batas ukuran minimal 0,5 inch.")
+    .max(60, "Batas ukuran maksimal 60 inch.")
+    .default(DEFAULT_SURFACE_RULE.fittingThresholdInch),
+  valveFactor: surfaceMultiplierSchema.default(DEFAULT_SURFACE_RULE.valveFactor),
+});
+
 /** Kelompok 2 — Calculation Rule Progress (terpisah dari Excel mapping profile). */
 export const calculationRuleSchema = z.object({
   weightBasis: z.enum(weightBasisValues).default("weight_factor"),
   overrunPolicy: z.enum(overrunPolicyValues).default("warn_and_classify"),
   progressApproverRole: z.enum(progressApproverRoleValues).default("project_control"),
   requireEvidenceForProgress: z.boolean().default(true),
+  /**
+   * Faktor luas permukaan insulasi (SCRUM-85) — mengikuti template client, tapi dapat
+   * diubah per proyek: fitting ≤ threshold × small, > threshold × large, valve × valveFactor.
+   */
+  insulationSurface: insulationSurfaceRuleSchema.default(() => insulationSurfaceRuleSchema.parse({})),
 });
 
 const nullableRate = z
@@ -88,11 +120,14 @@ export const projectConfigSchema = z.object({
   ),
   calculationRule: calculationRuleSchema.default(() => calculationRuleSchema.parse({})),
   costBasis: costBasisSchema.default(() => costBasisSchema.parse({})),
+  /** Nomor kontrak / PO untuk header laporan Excel (SCRUM-86). */
+  contractNumber: z.string().trim().max(120, "Nomor kontrak maksimal 120 karakter.").default(""),
   notes: z.string().trim().max(500, "Catatan maksimal 500 karakter.").default(""),
 });
 
 export type ProjectConfiguration = z.infer<typeof projectConfigSchema>;
 export type CalculationRule = z.infer<typeof calculationRuleSchema>;
+export type InsulationSurfaceRule = z.infer<typeof insulationSurfaceRuleSchema>;
 export type CostBasis = z.infer<typeof costBasisSchema>;
 
 export function getDefaultProjectConfig(): ProjectConfiguration {
@@ -108,6 +143,21 @@ function asRecord(value: unknown): Record<string, unknown> {
 function pickValid<T>(schema: z.ZodType<T>, value: unknown, fallback: T): T {
   const parsed = schema.safeParse(value);
   return parsed.success ? parsed.data : fallback;
+}
+
+function normalizeSurfaceRule(raw: unknown): InsulationSurfaceRule {
+  const source = asRecord(raw);
+  const shape = insulationSurfaceRuleSchema.shape;
+  return {
+    fittingFactorSmall: pickValid(shape.fittingFactorSmall, source.fittingFactorSmall, DEFAULT_SURFACE_RULE.fittingFactorSmall),
+    fittingFactorLarge: pickValid(shape.fittingFactorLarge, source.fittingFactorLarge, DEFAULT_SURFACE_RULE.fittingFactorLarge),
+    fittingThresholdInch: pickValid(
+      shape.fittingThresholdInch,
+      source.fittingThresholdInch,
+      DEFAULT_SURFACE_RULE.fittingThresholdInch
+    ),
+    valveFactor: pickValid(shape.valveFactor, source.valveFactor, DEFAULT_SURFACE_RULE.valveFactor),
+  };
 }
 
 /**
@@ -146,6 +196,7 @@ export function normalizeProjectConfig(
       rawRule.requireEvidenceForProgress,
       defaults.calculationRule.requireEvidenceForProgress
     ),
+    insulationSurface: normalizeSurfaceRule(rawRule.insulationSurface),
   };
 
   const rawCost = asRecord(source.costBasis);
@@ -165,6 +216,7 @@ export function normalizeProjectConfig(
     enabledModules,
     calculationRule,
     costBasis,
+    contractNumber: pickValid(shape.contractNumber, source.contractNumber, defaults.contractNumber),
     notes: pickValid(shape.notes, source.notes, defaults.notes),
   };
 }

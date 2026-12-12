@@ -19,7 +19,9 @@
     "test:progress": "node --experimental-strip-types --test tests/progress/*.test.mjs",
     "test:auth": "playwright test",
     "db:seed": "node scripts/seed.mjs",
-    "test:insulation": "node --experimental-strip-types --test tests/insulation/*.test.mjs"
+    "test:insulation": "node --experimental-strip-types --test tests/insulation/*.test.mjs",
+    "test:quality": "node --experimental-strip-types --test tests/quality/*.test.mjs",
+    "test:punchlist": "node --experimental-strip-types --test tests/punchlist/*.test.mjs"
   },
   "engines": {
     "node": ">=22.0.0"
@@ -39,6 +41,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.3",
+    "exceljs": "^4.4.0",
     "lucide-react": "^1.49.0",
     "next": "^16.3.8",
     "postgres": "^3.4.9",

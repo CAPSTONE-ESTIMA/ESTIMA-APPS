@@ -10,13 +10,14 @@ import { listProjectMaterials } from "@/server/services/material.service";
 import { listProjectQaInspections } from "@/server/services/quality.service";
 import { listProjectPunchItems } from "@/server/services/punchlist.service";
 import { ReportsView } from "@/features/reports/reports-view";
+import { canExportInsulationReport } from "@/server/services/insulation-report.service";
 
 export const metadata: Metadata = {
   title: "Reports",
 };
 
 export default async function ReportsPage() {
-  await requirePageSession();
+  const session = await requirePageSession();
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -54,6 +55,10 @@ export default async function ReportsPage() {
       materials={materials}
       qaInspections={qaInspections}
       punchItems={punchItems}
+      canExportInsulationXlsx={canExportInsulationReport(
+        activeProject?.role,
+        (session.user as { systemRole?: string }).systemRole
+      )}
     />
   );
 }
