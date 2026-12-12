@@ -14,14 +14,17 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { summarizeQaByDiscipline } from "@/lib/qa-metrics";
 import type { ProjectSummary } from "@/features/project/schema";
 import {
   QA_CLIENT_APPROVAL_META,
   QA_DISCIPLINE_META,
   QA_RESULT_META,
   qaClientApprovalValues,
+  qaDisciplineValues,
   qaResultValues,
   type QaClientApproval,
+  type QaDiscipline,
   type QaInspectionItem,
   type QaRecordType,
   type QaResult,
@@ -50,6 +53,7 @@ export function QualityView({
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | QaRecordType>("all");
   const [resultFilter, setResultFilter] = useState<"all" | QaResult>("all");
+  const [disciplineFilter, setDisciplineFilter] = useState<"all" | QaDiscipline>("all");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<QaInspectionItem | null>(null);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -74,11 +78,17 @@ export function QualityView({
     };
   }, [records]);
 
+  const disciplineSummary = useMemo(
+    () => summarizeQaByDiscipline(records, qaDisciplineValues),
+    [records]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
       if (typeFilter !== "all" && r.recordType !== typeFilter) return false;
       if (resultFilter !== "all" && r.result !== resultFilter) return false;
+      if (disciplineFilter !== "all" && r.discipline !== disciplineFilter) return false;
       if (!q) return true;
       return (
         r.inspectionCode.toLowerCase().includes(q) ||
@@ -88,7 +98,7 @@ export function QualityView({
         r.inspectorName.toLowerCase().includes(q)
       );
     });
-  }, [records, search, typeFilter, resultFilter]);
+  }, [records, search, typeFilter, resultFilter, disciplineFilter]);
 
   if (!activeProject) {
     return (
@@ -243,6 +253,43 @@ export function QualityView({
         </section>
       </div>
 
+      {/* Register per disiplin (SCRUM-59) */}
+      {records.length > 0 && (
+        <section className="rounded-md border border-border bg-white p-4" aria-label="Register per disiplin">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Register per Disiplin
+          </h2>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {disciplineSummary.map((d) => {
+              const meta = QA_DISCIPLINE_META[d.discipline as QaDiscipline];
+              const active = disciplineFilter === d.discipline;
+              return (
+                <button
+                  key={d.discipline}
+                  type="button"
+                  data-testid={`qa-discipline-${d.discipline}`}
+                  onClick={() => setDisciplineFilter(active ? "all" : (d.discipline as QaDiscipline))}
+                  className={cn(
+                    "rounded-md border px-3 py-2.5 text-left transition-colors",
+                    active ? "border-primary bg-primary/5" : "border-border hover:bg-slate-50"
+                  )}
+                >
+                  <span className={cn("inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase", meta?.badgeClass)}>
+                    {meta?.label ?? d.discipline}
+                  </span>
+                  <p className="mt-1.5 font-mono text-xs text-slate-700">
+                    {d.rfiCount} RFI · {d.ncrCount} NCR
+                  </p>
+                  <p className={cn("mt-0.5 text-[11px]", d.openIssues > 0 ? "font-medium text-red-700" : "text-muted-foreground")}>
+                    {d.openIssues} open issue · {d.pending} pending
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {feedback && (
         <div
           role="status"
@@ -284,6 +331,20 @@ export function QualityView({
             {qaResultValues.map((r) => (
               <option key={r} value={r}>
                 {QA_RESULT_META[r].label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter disiplin QA"
+            value={disciplineFilter}
+            onChange={(e) => setDisciplineFilter(e.target.value as "all" | QaDiscipline)}
+            className="h-9 rounded-md border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-700 focus:border-blue-600 focus:bg-white focus:outline-none"
+          >
+            <option value="all">Semua Disiplin</option>
+            {qaDisciplineValues.map((d) => (
+              <option key={d} value={d}>
+                {QA_DISCIPLINE_META[d].label}
               </option>
             ))}
           </select>
@@ -340,6 +401,7 @@ export function QualityView({
               setSearch("");
               setTypeFilter("all");
               setResultFilter("all");
+              setDisciplineFilter("all");
             }}
             className="mt-2 text-xs font-medium text-blue-700 hover:underline"
           >
