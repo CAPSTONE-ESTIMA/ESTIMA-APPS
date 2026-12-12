@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { buildAuditMetadata, pickEntityLabel } from "../../src/lib/audit-diff.ts";
 
-const root = new URL("../../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../../", import.meta.url));
 const repoDir = join(root, "src/server/repositories");
 const repositories = readdirSync(repoDir).filter((f) => f.endsWith(".ts"));
 
