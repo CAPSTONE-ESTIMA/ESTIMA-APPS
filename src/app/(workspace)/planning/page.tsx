@@ -2,7 +2,13 @@ import type { Metadata } from "next";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
 import { listProjectPlanningActivities } from "@/server/services/planning.service";
+import { listProjectWorkItems } from "@/server/services/wbs.service";
+import {
+  getProjectProgressRule,
+  listProjectProgressEntries,
+} from "@/server/services/progress.service";
 import { PlanningView } from "@/features/planning/planning-view";
+import { ProgressPanel } from "@/features/progress/progress-panel";
 
 export const metadata: Metadata = {
   title: "Planning & Progress",
@@ -14,7 +20,21 @@ export default async function PlanningPage() {
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
-  const activities = activeProject ? await listProjectPlanningActivities(activeProject.id) : [];
+  if (!activeProject) {
+    return <PlanningView activeProject={null} activities={[]} />;
+  }
 
-  return <PlanningView activeProject={activeProject} activities={activities} />;
+  const [activities, workItems, entries, rule] = await Promise.all([
+    listProjectPlanningActivities(activeProject.id),
+    listProjectWorkItems(activeProject.id),
+    listProjectProgressEntries(activeProject.id),
+    getProjectProgressRule(activeProject.id),
+  ]);
+
+  return (
+    <div className="space-y-8">
+      <PlanningView activeProject={activeProject} activities={activities} />
+      <ProgressPanel activeProject={activeProject} workItems={workItems} entries={entries} rule={rule} />
+    </div>
+  );
 }
