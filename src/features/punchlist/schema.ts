@@ -88,8 +88,24 @@ export const punchInputSchema = z.object({
     .min(1, "Target due date wajib diisi.")
     .refine(isRealIsoDate, "Due date harus tanggal valid (YYYY-MM-DD)."),
   correctiveAction: z.string().trim().max(1000).optional().or(z.literal("")),
+  /** Supervisor (project member) yang ditugaskan — SCRUM-62. Kosong = belum ditugaskan. */
+  assigneeUserId: z.string().trim().max(64).optional().or(z.literal("")),
   status: z.enum(punchStatusValues),
 });
+
+export const punchReworkSchema = z.object({
+  reworkNotes: z
+    .string()
+    .trim()
+    .min(5, "Catatan rework minimal 5 karakter.")
+    .max(1000, "Catatan rework maksimal 1000 karakter."),
+});
+export type PunchReworkInput = z.infer<typeof punchReworkSchema>;
+
+export interface PunchAssigneeOption {
+  userId: string;
+  name: string;
+}
 
 export type PunchInput = z.infer<typeof punchInputSchema>;
 
@@ -106,6 +122,11 @@ export interface PunchItemRecord {
   dueDate: string;
   correctiveAction: string | null;
   status: PunchStatus;
+  assigneeUserId: string | null;
+  assigneeName: string | null;
+  reworkNotes: string | null;
+  reworkSubmittedAt: string | null;
+  reworkSubmittedByName: string | null;
   /** Dihitung server dari due date vs hari ini (WIB) — SCRUM-61. */
   overdue: boolean;
   daysOverdue: number;

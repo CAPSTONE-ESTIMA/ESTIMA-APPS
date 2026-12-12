@@ -50,3 +50,21 @@ test("category, priority, PIC and a valid due date are mandatory", () => {
     assert.equal(res.success, false, `${field}=${value} should fail`);
   }
 });
+
+test("only the assigned supervisor (or PM) can submit rework, from an open-ish status", () => {
+  const { canSubmitRework } = rules;
+  const item = { status: "rework", assigneeUserId: "sup-1" };
+  assert.deepEqual(canSubmitRework(item, { userId: "sup-1", role: "supervisor" }), { ok: true });
+  assert.equal(canSubmitRework(item, { userId: "sup-2", role: "supervisor" }).ok, false);
+  assert.match(canSubmitRework(item, { userId: "sup-2", role: "supervisor" }).reason, /tidak ditugaskan/);
+  assert.equal(canSubmitRework({ status: "open", assigneeUserId: null }, { userId: "sup-1", role: "supervisor" }).ok, false);
+  assert.equal(canSubmitRework(item, { userId: "pm", role: "manager" }).ok, true);
+  assert.equal(canSubmitRework(item, { userId: "ins", role: "inspector" }).ok, false);
+  assert.equal(canSubmitRework({ status: "ready_for_inspection", assigneeUserId: "sup-1" }, { userId: "sup-1", role: "supervisor" }).ok, false);
+  assert.equal(canSubmitRework({ status: "closed", assigneeUserId: "sup-1" }, { userId: "sup-1", role: "supervisor" }).ok, false);
+});
+
+test("rework notes are required", () => {
+  assert.equal(schema.punchReworkSchema.safeParse({ reworkNotes: "ok" }).success, false);
+  assert.equal(schema.punchReworkSchema.safeParse({ reworkNotes: "Cladding diganti baru" }).success, true);
+});

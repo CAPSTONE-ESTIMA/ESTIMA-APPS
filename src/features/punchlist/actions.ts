@@ -5,10 +5,26 @@ import { ZodError } from "zod";
 import {
   createPunchItem,
   deletePunchItem,
+  submitPunchRework,
   updatePunchItem,
   updatePunchItemStatus,
 } from "@/server/services/punchlist.service";
-import type { PunchInput, PunchStatus } from "./schema";
+import type { PunchInput, PunchReworkInput, PunchStatus } from "./schema";
+
+export async function submitPunchReworkAction(
+  projectId: string,
+  punchId: string,
+  input: PunchReworkInput
+): Promise<PunchActionResult> {
+  try {
+    await submitPunchRework(projectId, punchId, input);
+    revalidatePath("/punchlist");
+    revalidatePath("/dashboard");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
 
 export type PunchActionResult<T = undefined> =
   | { ok: true; data?: T }

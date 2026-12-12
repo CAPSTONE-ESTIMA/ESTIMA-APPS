@@ -28,3 +28,29 @@ export function punchOverdueDays(item: { dueDate: string; status: string }, toda
 export function isPunchOverdue(item: { dueDate: string; status: string }, today: string): boolean {
   return punchOverdueDays(item, today) > 0;
 }
+
+/** Statuses from which the assigned Supervisor may submit rework for verification (SCRUM-62). */
+export const REWORK_SUBMITTABLE_STATUSES = ["open", "assigned", "rework", "rejected", "re_inspection"] as const;
+
+export type PunchGuard = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Supervisor mengisi catatan rework → status "Ready for Inspection".
+ * Hanya temuan yang ditugaskan ke Supervisor tsb (assignee) yang boleh di-update;
+ * Project Manager boleh mewakili.
+ */
+export function canSubmitRework(
+  item: { status: string; assigneeUserId: string | null },
+  actor: { userId: string; role: string }
+): PunchGuard {
+  if (actor.role !== "supervisor" && actor.role !== "manager") {
+    return { ok: false, reason: "Hanya Supervisor yang ditugaskan yang dapat mengisi rework." };
+  }
+  if (actor.role === "supervisor" && item.assigneeUserId !== actor.userId) {
+    return { ok: false, reason: "Temuan ini tidak ditugaskan ke tim Anda." };
+  }
+  if (!(REWORK_SUBMITTABLE_STATUSES as readonly string[]).includes(item.status)) {
+    return { ok: false, reason: "Temuan ini sudah menunggu verifikasi atau sudah closed." };
+  }
+  return { ok: true };
+}

@@ -492,6 +492,11 @@ export const punchItems = pgTable(
     picName: text("pic_name").notNull(),
     dueDate: text("due_date").notNull(),
     correctiveAction: text("corrective_action"),
+    /** Supervisor yang ditugaskan (tim pelaksana rework) — SCRUM-62. */
+    assigneeUserId: text("assignee_user_id").references(() => user.id, { onDelete: "set null" }),
+    reworkNotes: text("rework_notes"),
+    reworkSubmittedAt: timestamp("rework_submitted_at", { withTimezone: true }),
+    reworkSubmittedBy: text("rework_submitted_by").references(() => user.id, { onDelete: "set null" }),
     status: text("status", {
       enum: [
         "open",
@@ -512,6 +517,7 @@ export const punchItems = pgTable(
   (t) => [
     uniqueIndex("punch_project_code_uq").on(t.projectId, t.punchCode),
     index("punch_project_status_idx").on(t.projectId, t.status),
+    index("punch_project_assignee_idx").on(t.projectId, t.assigneeUserId),
   ]
 );
 

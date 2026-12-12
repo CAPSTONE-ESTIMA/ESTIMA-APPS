@@ -12,6 +12,7 @@ import {
   ArrowUpRight,
   ListChecks,
   AlertTriangle,
+  Wrench,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,16 +22,21 @@ import {
   PUNCH_PRIORITY_META,
   PUNCH_STATUS_META,
   punchStatusValues,
+  type PunchAssigneeOption,
   type PunchCategory,
   type PunchItemRecord,
   type PunchStatus,
 } from "./schema";
-import { deletePunchAction, updatePunchStatusAction } from "./actions";
+import { deletePunchAction, submitPunchReworkAction, updatePunchStatusAction } from "./actions";
+import { PunchNoteDialog } from "./punch-note-dialog";
+import { canSubmitRework } from "@/lib/punch-rules";
 import { PunchFormModal } from "./punch-form-modal";
 
 interface PunchlistViewProps {
   activeProject: ProjectSummary | null;
   items: PunchItemRecord[];
+  assignees: PunchAssigneeOption[];
+  currentUserId: string;
 }
 
 const CAT_FILTERS: { value: "all" | PunchCategory; label: string }[] = [
@@ -40,7 +46,7 @@ const CAT_FILTERS: { value: "all" | PunchCategory; label: string }[] = [
   { value: "cat_c", label: "Cat C" },
 ];
 
-export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
+export function PunchlistView({ activeProject, items, assignees, currentUserId }: PunchlistViewProps) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState<"all" | PunchCategory>("all");
@@ -48,6 +54,8 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PunchItemRecord | null>(null);
+  const [reworkItem, setReworkItem] = useState<PunchItemRecord | null>(null);
+  const [mineOnly, setMineOnly] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -72,6 +80,7 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
       if (catFilter !== "all" && i.category !== catFilter) return false;
       if (statusFilter !== "all" && i.status !== statusFilter) return false;
       if (overdueOnly && !i.overdue) return false;
+      if (mineOnly && i.assigneeUserId !== currentUserId) return false;
       if (!q) return true;
       return (
         i.punchCode.toLowerCase().includes(q) ||
@@ -81,7 +90,7 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
         i.picName.toLowerCase().includes(q)
       );
     });
-  }, [items, search, catFilter, statusFilter, overdueOnly]);
+  }, [items, search, catFilter, statusFilter, overdueOnly, mineOnly, currentUserId]);
 
   if (!activeProject) {
     return (
@@ -110,13 +119,10 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
     );
   }
 
-  const canWrite = [
-    "manager",
-    "project_control",
-    "planner",
-    "supervisor",
-    "inspector",
-  ].includes(activeProject.role);
+  // Registrasi/edit temuan. Supervisor hanya mengisi rework untuk temuan timnya (SCRUM-62).
+  const canWrite = ["manager", "project_control", "planner", "inspector"].includes(activeProject.role);
+  const isSupervisor = activeProject.role === "supervisor";
+  const actor = { userId: currentUserId, role: activeProject.role };
   const canDelete = activeProject.role === "manager";
 
   function handleInlineStatus(item: PunchItemRecord, nextStatus: PunchStatus) {
@@ -298,6 +304,20 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {isSupervisor && (
+            <button
+              type="button"
+              aria-pressed={mineOnly}
+              data-testid="punch-mine-filter"
+              onClick={() => setMineOnly((v) => !v)}
+              className={cn(
+                "rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
+                mineOnly ? "border-primary bg-primary text-primary-foreground" : "border-border bg-white text-slate-600 hover:bg-slate-50"
+              )}
+            >
+              Tugas tim saya
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={overdueOnly}
@@ -428,10 +448,25 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
                             Action: {item.correctiveAction}
                           </p>
                         )}
+                        {item.reworkNotes && (
+                          <p className="mt-1 text-xs text-indigo-700">
+                            Rework: {item.reworkNotes}
+                            {item.reworkSubmittedByName && (
+                              <span className="text-muted-foreground">
+                                {" "}
+                                — {item.reworkSubmittedByName}
+                                {item.reworkSubmittedAt ? `, ${item.reworkSubmittedAt.slice(0, 10)}` : ""}
+                              </span>
+                            )}
+                          </p>
+                        )}
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3.5 align-top text-xs">
                         <p className="font-medium text-foreground">{item.picName}</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {item.assigneeName ? `Supervisor: ${item.assigneeName}` : "Belum ditugaskan"}
+                        </p>
                         <p
                           className={cn(
                             "mt-1 font-mono text-[11px]",
@@ -482,6 +517,18 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
 
                       <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          {(isSupervisor || activeProject.role === "manager") && canSubmitRework(item, actor).ok && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isPending}
+                              onClick={() => setReworkItem(item)}
+                              data-testid={`punch-rework-${item.punchCode}`}
+                            >
+                              <Wrench className="size-3.5" />
+                              Isi Rework
+                            </Button>
+                          )}
                           {canWrite && (
                             <Button
                               size="sm"
@@ -518,8 +565,35 @@ export function PunchlistView({ activeProject, items }: PunchlistViewProps) {
         </div>
       )}
 
+      {reworkItem && (
+        <PunchNoteDialog
+          title={`Rework ${reworkItem.punchCode}`}
+          subtitle="Tindak lanjut Supervisor"
+          label="Catatan rework (apa yang diperbaiki) *"
+          placeholder="Contoh: Cladding elbow diganti baru, sealant ulang, foto sebelum/sesudah dilampirkan di daily report."
+          context={<p className="text-sm text-slate-700">{reworkItem.description}</p>}
+          onClose={() => setReworkItem(null)}
+          actions={[
+            {
+              id: "submit-rework",
+              label: "Siap Verifikasi Inspector",
+              minLength: 5,
+              onSubmit: async (notes) => {
+                const res = await submitPunchReworkAction(activeProject.id, reworkItem.id, { reworkNotes: notes });
+                if (res.ok) {
+                  setFeedback({ type: "success", text: `Rework ${reworkItem.punchCode} dikirim ke verifikasi Inspector.` });
+                  router.refresh();
+                }
+                return res.ok ? { ok: true } : res;
+              },
+            },
+          ]}
+        />
+      )}
+
       {modalOpen && (
         <PunchFormModal
+          assignees={assignees}
           key={editing?.id ?? "new-punch"}
           projectId={activeProject.id}
           item={editing}
