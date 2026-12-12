@@ -668,3 +668,53 @@ export const workItems = pgTable(
     index("work_items_project_wbs_idx").on(t.projectId, t.wbsNodeId),
   ]
 );
+
+/**
+ * Progress Entries (UC-06/07/08 — SCRUM-51..53): quantity submitted per Work Item per period.
+ * Only `approved` rows count toward Approved Actual (see src/lib/progress-engine.ts).
+ */
+export const progressEntries = pgTable(
+  "progress_entries",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    workItemId: text("work_item_id")
+      .notNull()
+      .references(() => workItems.id, { onDelete: "cascade" }),
+    periodLabel: text("period_label").notNull(),
+    entryDate: text("entry_date").notNull(),
+    qtyThisPeriod: doublePrecision("qty_this_period").notNull().default(0),
+    evidenceUrl: text("evidence_url"),
+    remarks: text("remarks"),
+    overrunClassification: text("overrun_classification", {
+      enum: [
+        "none",
+        "revised_quantity",
+        "variation",
+        "approved_overrun",
+        "measurement_adjustment",
+        "correction",
+      ],
+    })
+      .notNull()
+      .default("none"),
+    status: text("status", { enum: ["draft", "submitted", "approved", "returned"] })
+      .notNull()
+      .default("submitted"),
+    reviewNotes: text("review_notes"),
+    reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    sourceBatchId: text("source_batch_id"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("progress_entries_project_status_idx").on(t.projectId, t.status),
+    index("progress_entries_work_item_idx").on(t.workItemId),
+  ]
+);
