@@ -16,7 +16,8 @@
     "auth:create-admin": "node scripts/create-admin.mjs",
     "test:audit": "node --experimental-strip-types --test tests/audit/*.test.mjs",
     "test:project": "node --experimental-strip-types --test tests/project/*.test.mjs",
-    "test:auth": "playwright test"
+    "test:auth": "playwright test",
+    "db:seed": "node scripts/seed.mjs"
   },
   "engines": {
     "node": ">=22.0.0"
