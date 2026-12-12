@@ -4,20 +4,23 @@ import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import {
   createWbsNode,
+  createWorkItem,
   deleteWbsNode,
+  deleteWorkItem,
   updateWbsNode,
+  updateWorkItem,
 } from "@/server/services/wbs.service";
-import type { WbsNodeInput } from "./schema";
+import type { WbsNodeInput, WorkItemInput } from "./schema";
 
 export type WbsActionResult = { ok: true } | { ok: false; error: string };
 
 function formatWbsError(err: unknown): string {
   if (err instanceof ZodError) {
-    return err.issues[0]?.message ?? "Data WBS tidak valid.";
+    return err.issues[0]?.message ?? "Data WBS / Work Item tidak valid.";
   }
-  const pgError = err as { code?: string; cause?: { code?: string } };
+  const pgError = err as { code?: string; cause?: { code?: string }; constraint?: string };
   if ((pgError?.code ?? pgError?.cause?.code) === "23505") {
-    return "Kode WBS sudah digunakan pada proyek ini. Gunakan kode unik lain.";
+    return "Kode sudah digunakan pada proyek ini. Gunakan kode unik lain.";
   }
   if (err instanceof Error) {
     if (err.message === "Unauthenticated") {
@@ -66,6 +69,49 @@ export async function deleteWbsNodeAction(
 ): Promise<WbsActionResult> {
   try {
     await deleteWbsNode(projectId, nodeId);
+    revalidatePath("/wbs");
+    revalidatePath("/dashboard");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatWbsError(err) };
+  }
+}
+
+export async function createWorkItemAction(
+  projectId: string,
+  input: WorkItemInput
+): Promise<WbsActionResult> {
+  try {
+    await createWorkItem(projectId, input);
+    revalidatePath("/wbs");
+    revalidatePath("/dashboard");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatWbsError(err) };
+  }
+}
+
+export async function updateWorkItemAction(
+  projectId: string,
+  itemId: string,
+  input: WorkItemInput
+): Promise<WbsActionResult> {
+  try {
+    await updateWorkItem(projectId, itemId, input);
+    revalidatePath("/wbs");
+    revalidatePath("/dashboard");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatWbsError(err) };
+  }
+}
+
+export async function deleteWorkItemAction(
+  projectId: string,
+  itemId: string
+): Promise<WbsActionResult> {
+  try {
+    await deleteWorkItem(projectId, itemId);
     revalidatePath("/wbs");
     revalidatePath("/dashboard");
     return { ok: true };

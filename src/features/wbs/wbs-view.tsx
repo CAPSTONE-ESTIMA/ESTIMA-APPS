@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
+  ClipboardList,
   CornerDownRight,
   FolderKanban,
   GitBranchPlus,
@@ -29,16 +30,19 @@ import {
   type WbsDiscipline,
   type WbsNodeRecord,
   type WbsNodeType,
+  type WorkItemRecord,
 } from "./schema";
 import {
   createWbsNodeAction,
   deleteWbsNodeAction,
   updateWbsNodeAction,
 } from "./actions";
+import { WorkItemsPanel } from "./work-items-panel";
 
 interface WbsViewProps {
   activeProject: ProjectSummary | null;
   nodes: WbsNodeRecord[];
+  workItems: WorkItemRecord[];
 }
 
 interface FlattenedWbsNode {
@@ -107,9 +111,10 @@ function collectDescendantIds(nodes: WbsNodeRecord[], rootId: string): Set<strin
   return result;
 }
 
-export function WbsView({ activeProject, nodes }: WbsViewProps) {
+export function WbsView({ activeProject, nodes, workItems }: WbsViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [activeTab, setActiveTab] = useState<"nodes" | "items">("nodes");
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [parentId, setParentId] = useState<string>("");
@@ -307,10 +312,18 @@ export function WbsView({ activeProject, nodes }: WbsViewProps) {
       {/* KPI Strip */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          { label: "Total Node WBS", value: stats.total, sub: `Pada proyek ${activeProject.code}` },
-          { label: "Area / Unit", value: stats.areas, sub: "Level induk zona lapangan" },
-          { label: "Work Package", value: stats.workPackages, sub: "Paket pekerjaan terstruktur" },
-          { label: "Discipline", value: stats.disciplines, sub: "Scaffolding / Insulation / General" },
+          { label: "Total Node WBS", value: stats.total, sub: `Area: ${stats.areas} · WP: ${stats.workPackages} · Disc: ${stats.disciplines}` },
+          { label: "Work Items Kontrak", value: workItems.length, sub: `Tertaut ke struktur WBS ${activeProject.code}` },
+          {
+            label: "Total Weight Factor",
+            value: Number(workItems.reduce((s, i) => s + i.weightFactor, 0).toFixed(2)),
+            sub: "Akumulasi bobot progress fisik",
+          },
+          {
+            label: "Work Item Aktif",
+            value: workItems.filter((i) => i.status === "active").length,
+            sub: `Completed: ${workItems.filter((i) => i.status === "completed").length} · On Hold: ${workItems.filter((i) => i.status === "on_hold").length}`,
+          },
         ].map((item) => (
           <section key={item.label} className="rounded-md border border-border bg-white p-5">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -320,6 +333,36 @@ export function WbsView({ activeProject, nodes }: WbsViewProps) {
             <p className="mt-2 text-xs text-muted-foreground">{item.sub}</p>
           </section>
         ))}
+      </div>
+
+      {/* Sub-Tabs: Struktur WBS vs Work Items */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("nodes")}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-semibold transition-colors",
+            activeTab === "nodes"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-white text-slate-600 hover:bg-slate-50"
+          )}
+        >
+          <Network className="size-3.5" />
+          Struktur WBS ({nodes.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("items")}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-semibold transition-colors",
+            activeTab === "items"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-white text-slate-600 hover:bg-slate-50"
+          )}
+        >
+          <ClipboardList className="size-3.5" />
+          Work Items Kontrak ({workItems.length})
+        </button>
       </div>
 
       {feedback && (
@@ -343,7 +386,16 @@ export function WbsView({ activeProject, nodes }: WbsViewProps) {
         </div>
       )}
 
-      <div className={cn("grid gap-6", canWrite ? "xl:grid-cols-[360px_1fr]" : "grid-cols-1")}>
+      {activeTab === "items" ? (
+        <WorkItemsPanel
+          activeProject={activeProject}
+          nodes={nodes}
+          workItems={workItems}
+          canWrite={canWrite}
+          onFeedback={setFeedback}
+        />
+      ) : (
+        <div className={cn("grid gap-6", canWrite ? "xl:grid-cols-[360px_1fr]" : "grid-cols-1")}>
         {/* Create / Edit WBS Node Form */}
         {canWrite && (
           <section className="h-fit rounded-md border border-border bg-white p-5">
@@ -710,6 +762,7 @@ export function WbsView({ activeProject, nodes }: WbsViewProps) {
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

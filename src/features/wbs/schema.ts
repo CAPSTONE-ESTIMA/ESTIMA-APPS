@@ -72,3 +72,85 @@ export interface WbsNodeRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+export const workItemStatusValues = ["active", "completed", "on_hold"] as const;
+export type WorkItemStatus = (typeof workItemStatusValues)[number];
+
+export const WORK_ITEM_STATUS_META: Record<
+  WorkItemStatus,
+  { label: string; badgeClass: string }
+> = {
+  active: {
+    label: "Active",
+    badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  },
+  completed: {
+    label: "Completed",
+    badgeClass: "border-blue-200 bg-blue-50 text-blue-700",
+  },
+  on_hold: {
+    label: "On Hold",
+    badgeClass: "border-amber-200 bg-amber-50 text-amber-800",
+  },
+};
+
+export const workItemUomValues = ["m2", "m3", "m", "unit", "lot", "set"] as const;
+
+export const workItemInputSchema = z.object({
+  wbsNodeId: z.string().trim().min(1, "Pilih node WBS induk terlebih dahulu."),
+  itemCode: z
+    .string()
+    .trim()
+    .min(2, "Item Code minimal 2 karakter.")
+    .max(50, "Item Code maksimal 50 karakter.")
+    .transform((v) => v.toUpperCase()),
+  equipmentOrTag: z
+    .string()
+    .trim()
+    .max(120, "Equipment / Tag maksimal 120 karakter.")
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  description: z
+    .string()
+    .trim()
+    .min(3, "Deskripsi pekerjaan minimal 3 karakter.")
+    .max(240, "Deskripsi maksimal 240 karakter."),
+  discipline: z.enum(wbsDisciplineValues),
+  uom: z.string().trim().min(1, "UOM wajib diisi.").max(20),
+  contractQty: z.coerce
+    .number()
+    .finite("Contract Qty harus berupa angka.")
+    .gt(0, "Contract Qty harus lebih besar dari 0."),
+  weightFactor: z.coerce
+    .number()
+    .finite("Weight Factor harus berupa angka.")
+    .gt(0, "Weight Factor harus lebih besar dari 0."),
+  plannedQtyToDate: z.coerce
+    .number()
+    .finite("Planned Qty to Date harus berupa angka.")
+    .min(0, "Planned Qty to Date tidak boleh negatif.")
+    .default(0),
+  status: z.enum(workItemStatusValues).default("active"),
+});
+
+export type WorkItemInput = z.input<typeof workItemInputSchema>;
+export type ParsedWorkItemInput = z.output<typeof workItemInputSchema>;
+
+export interface WorkItemRecord {
+  id: string;
+  projectId: string;
+  wbsNodeId: string;
+  wbsCode: string;
+  wbsName: string;
+  itemCode: string;
+  equipmentOrTag: string | null;
+  description: string;
+  discipline: WbsDiscipline;
+  uom: string;
+  contractQty: number;
+  weightFactor: number;
+  plannedQtyToDate: number;
+  status: WorkItemStatus;
+  createdAt: string;
+  updatedAt: string;
+}

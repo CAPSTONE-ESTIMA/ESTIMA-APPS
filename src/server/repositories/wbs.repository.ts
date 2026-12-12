@@ -3,7 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { wbsNodes, workItems } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
-import type { ParsedWbsNodeInput } from "@/features/wbs/schema";
+import type { ParsedWbsNodeInput, ParsedWorkItemInput } from "@/features/wbs/schema";
 
 export async function listWbsNodesByProject(projectId: string) {
   const db = getDb();
@@ -246,6 +246,218 @@ export async function deleteWbsNodeRecord(projectId: string, nodeId: string, act
         discipline: existing.discipline,
         parentId: existing.parentId,
         sortOrder: existing.sortOrder,
+      },
+    });
+
+    return existing;
+  });
+}
+
+export async function listWorkItemsByProject(projectId: string) {
+  return getDb()
+    .select({
+      id: workItems.id,
+      projectId: workItems.projectId,
+      wbsNodeId: workItems.wbsNodeId,
+      wbsCode: wbsNodes.code,
+      wbsName: wbsNodes.name,
+      itemCode: workItems.itemCode,
+      equipmentOrTag: workItems.equipmentOrTag,
+      description: workItems.description,
+      discipline: workItems.discipline,
+      uom: workItems.uom,
+      contractQty: workItems.contractQty,
+      weightFactor: workItems.weightFactor,
+      plannedQtyToDate: workItems.plannedQtyToDate,
+      status: workItems.status,
+      createdAt: workItems.createdAt,
+      updatedAt: workItems.updatedAt,
+    })
+    .from(workItems)
+    .innerJoin(wbsNodes, eq(workItems.wbsNodeId, wbsNodes.id))
+    .where(eq(workItems.projectId, projectId))
+    .orderBy(asc(wbsNodes.code), asc(workItems.itemCode));
+}
+
+export async function createWorkItemRecord(
+  projectId: string,
+  actorId: string,
+  input: ParsedWorkItemInput
+) {
+  return getDb().transaction(async (tx) => {
+    const [wbsNode] = await tx
+      .select({ id: wbsNodes.id, code: wbsNodes.code })
+      .from(wbsNodes)
+      .where(and(eq(wbsNodes.id, input.wbsNodeId), eq(wbsNodes.projectId, projectId)))
+      .limit(1);
+
+    if (!wbsNode) {
+      throw new Error(
+        "Validasi gagal: node WBS tidak ditemukan atau berasal dari proyek yang berbeda."
+      );
+    }
+
+    const [created] = await tx
+      .insert(workItems)
+      .values({
+        projectId,
+        wbsNodeId: input.wbsNodeId,
+        itemCode: input.itemCode,
+        equipmentOrTag: input.equipmentOrTag,
+        description: input.description,
+        discipline: input.discipline,
+        uom: input.uom,
+        contractQty: input.contractQty,
+        weightFactor: input.weightFactor,
+        plannedQtyToDate: input.plannedQtyToDate,
+        status: input.status,
+        createdBy: actorId,
+      })
+      .returning();
+
+    await writeAuditEvent(tx, {
+      projectId,
+      actorId,
+      action: "work_item.created",
+      entityType: "work_item",
+      entityId: created.id,
+      summary: `Menambahkan Work Item [${created.itemCode}] pada WBS [${wbsNode.code}] (Contract Qty: ${created.contractQty} ${created.uom})`,
+      after: {
+        wbsNodeId: created.wbsNodeId,
+        wbsCode: wbsNode.code,
+        itemCode: created.itemCode,
+        equipmentOrTag: created.equipmentOrTag,
+        description: created.description,
+        discipline: created.discipline,
+        uom: created.uom,
+        contractQty: created.contractQty,
+        weightFactor: created.weightFactor,
+        plannedQtyToDate: created.plannedQtyToDate,
+        status: created.status,
+      },
+    });
+
+    return created;
+  });
+}
+
+export async function updateWorkItemRecord(
+  projectId: string,
+  itemId: string,
+  actorId: string,
+  input: ParsedWorkItemInput
+) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(workItems)
+      .where(and(eq(workItems.id, itemId), eq(workItems.projectId, projectId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new Error("Work Item tidak ditemukan pada proyek ini.");
+    }
+
+    const [wbsNode] = await tx
+      .select({ id: wbsNodes.id, code: wbsNodes.code })
+      .from(wbsNodes)
+      .where(and(eq(wbsNodes.id, input.wbsNodeId), eq(wbsNodes.projectId, projectId)))
+      .limit(1);
+
+    if (!wbsNode) {
+      throw new Error(
+        "Validasi gagal: node WBS tidak ditemukan atau berasal dari proyek yang berbeda."
+      );
+    }
+
+    const [updated] = await tx
+      .update(workItems)
+      .set({
+        wbsNodeId: input.wbsNodeId,
+        itemCode: input.itemCode,
+        equipmentOrTag: input.equipmentOrTag,
+        description: input.description,
+        discipline: input.discipline,
+        uom: input.uom,
+        contractQty: input.contractQty,
+        weightFactor: input.weightFactor,
+        plannedQtyToDate: input.plannedQtyToDate,
+        status: input.status,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(workItems.id, itemId), eq(workItems.projectId, projectId)))
+      .returning();
+
+    await writeAuditEvent(tx, {
+      projectId,
+      actorId,
+      action: "work_item.updated",
+      entityType: "work_item",
+      entityId: updated.id,
+      before: {
+        wbsNodeId: existing.wbsNodeId,
+        itemCode: existing.itemCode,
+        equipmentOrTag: existing.equipmentOrTag,
+        description: existing.description,
+        discipline: existing.discipline,
+        uom: existing.uom,
+        contractQty: existing.contractQty,
+        weightFactor: existing.weightFactor,
+        plannedQtyToDate: existing.plannedQtyToDate,
+        status: existing.status,
+      },
+      after: {
+        wbsNodeId: updated.wbsNodeId,
+        itemCode: updated.itemCode,
+        equipmentOrTag: updated.equipmentOrTag,
+        description: updated.description,
+        discipline: updated.discipline,
+        uom: updated.uom,
+        contractQty: updated.contractQty,
+        weightFactor: updated.weightFactor,
+        plannedQtyToDate: updated.plannedQtyToDate,
+        status: updated.status,
+      },
+    });
+
+    return updated;
+  });
+}
+
+export async function deleteWorkItemRecord(projectId: string, itemId: string, actorId: string) {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(workItems)
+      .where(and(eq(workItems.id, itemId), eq(workItems.projectId, projectId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new Error("Work Item tidak ditemukan pada proyek ini.");
+    }
+
+    await tx
+      .delete(workItems)
+      .where(and(eq(workItems.id, itemId), eq(workItems.projectId, projectId)));
+
+    await writeAuditEvent(tx, {
+      projectId,
+      actorId,
+      action: "work_item.deleted",
+      entityType: "work_item",
+      entityId: existing.id,
+      summary: `Menghapus Work Item [${existing.itemCode}] ${existing.description}`,
+      before: {
+        wbsNodeId: existing.wbsNodeId,
+        itemCode: existing.itemCode,
+        equipmentOrTag: existing.equipmentOrTag,
+        description: existing.description,
+        discipline: existing.discipline,
+        uom: existing.uom,
+        contractQty: existing.contractQty,
+        weightFactor: existing.weightFactor,
+        plannedQtyToDate: existing.plannedQtyToDate,
+        status: existing.status,
       },
     });
 
