@@ -38,5 +38,5 @@ export async function submitProgressEntry(projectId: string, rawInput: ProgressE
     throw new Error("Tautan evidence wajib diisi sesuai calculation rule proyek ini.");
   }
 
-  return createProgressEntryRecord(projectId, session.user.id, parsed);
+  return createProgressEntryRecord(projectId, session.user.id, parsed, rule.overrunPolicy);
 }

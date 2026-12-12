@@ -1,10 +1,15 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/server/db";
 import { progressEntries, projects, user, workItems } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
 import type { ParsedProgressEntryInput } from "@/features/progress/schema";
+import {
+  OVERRUN_CLASSIFICATION_LABELS,
+  evaluateOverrun,
+  type OverrunPolicy,
+} from "@/lib/progress-overrun";
 
 const submitter = alias(user, "submitter");
 const reviewer = alias(user, "reviewer");
@@ -33,6 +38,7 @@ export async function listProgressEntriesByProject(projectId: string) {
       evidenceUrl: progressEntries.evidenceUrl,
       remarks: progressEntries.remarks,
       status: progressEntries.status,
+      overrunClassification: progressEntries.overrunClassification,
       submittedByName: submitter.name,
       reviewNotes: progressEntries.reviewNotes,
       reviewedByName: reviewer.name,
@@ -50,7 +56,8 @@ export async function listProgressEntriesByProject(projectId: string) {
 export async function createProgressEntryRecord(
   projectId: string,
   actorId: string,
-  input: ParsedProgressEntryInput
+  input: ParsedProgressEntryInput,
+  overrunPolicy: OverrunPolicy
 ) {
   return getDb().transaction(async (tx) => {
     const [item] = await tx
@@ -59,10 +66,13 @@ export async function createProgressEntryRecord(
         itemCode: workItems.itemCode,
         uom: workItems.uom,
         status: workItems.status,
+        contractQty: workItems.contractQty,
       })
       .from(workItems)
       .where(and(eq(workItems.id, input.workItemId), eq(workItems.projectId, projectId)))
-      .limit(1);
+      .limit(1)
+      // Serialize submissions per Work Item so two concurrent entries cannot both slip under Contract Qty.
+      .for("update");
 
     if (!item) {
       throw new Error("Validasi gagal: Work Item tidak ditemukan atau berasal dari proyek yang berbeda.");
@@ -70,6 +80,42 @@ export async function createProgressEntryRecord(
     if (item.status === "on_hold") {
       throw new Error(`Work Item [${item.itemCode}] sedang On Hold dan tidak menerima pengajuan progress.`);
     }
+
+    const totals = await tx
+      .select({
+        status: progressEntries.status,
+        qty: sql<number>`coalesce(sum(${progressEntries.qtyThisPeriod}), 0)::float8`,
+      })
+      .from(progressEntries)
+      .where(
+        and(
+          eq(progressEntries.workItemId, item.id),
+          inArray(progressEntries.status, ["approved", "submitted", "draft"])
+        )
+      )
+      .groupBy(progressEntries.status);
+    const approvedQty = totals.find((t) => t.status === "approved")?.qty ?? 0;
+    const pendingQty = totals.filter((t) => t.status !== "approved").reduce((sum, t) => sum + t.qty, 0);
+
+    const overrun = evaluateOverrun({
+      contractQty: item.contractQty,
+      approvedQty,
+      pendingQty,
+      qtyThisPeriod: input.qtyThisPeriod,
+      policy: overrunPolicy,
+      classification: input.overrunClassification,
+    });
+    if (overrun.status === "blocked") {
+      throw new Error(
+        `Pengajuan diblokir: kumulatif ${overrun.projectedQty} ${item.uom} melebihi Contract Qty ${item.contractQty} ${item.uom} (overrun ${overrun.overrunQty} ${item.uom}).`
+      );
+    }
+    if (overrun.status === "needs_classification") {
+      throw new Error(
+        `Warning Overrun: kumulatif ${overrun.projectedQty} ${item.uom} melebihi Contract Qty ${item.contractQty} ${item.uom}. Pilih klasifikasi overrun.`
+      );
+    }
+    const overrunClassification = overrun.classification;
 
     const [created] = await tx
       .insert(progressEntries)
@@ -81,6 +127,7 @@ export async function createProgressEntryRecord(
         qtyThisPeriod: input.qtyThisPeriod,
         evidenceUrl: input.evidenceUrl,
         remarks: input.remarks,
+        overrunClassification,
         status: "submitted",
         createdBy: actorId,
       })
@@ -92,7 +139,11 @@ export async function createProgressEntryRecord(
       action: "progress.submitted",
       entityType: "progress_entry",
       entityId: created.id,
-      summary: `Mengajukan progress [${item.itemCode}] ${created.qtyThisPeriod} ${item.uom} periode ${created.periodLabel}`,
+      summary:
+        `Mengajukan progress [${item.itemCode}] ${created.qtyThisPeriod} ${item.uom} periode ${created.periodLabel}` +
+        (overrun.status === "classified"
+          ? ` — overrun ${overrun.overrunQty} ${item.uom} (${OVERRUN_CLASSIFICATION_LABELS[overrunClassification]})`
+          : ""),
       after: {
         workItemId: item.id,
         itemCode: item.itemCode,
@@ -101,6 +152,10 @@ export async function createProgressEntryRecord(
         qtyThisPeriod: created.qtyThisPeriod,
         evidenceUrl: created.evidenceUrl,
         remarks: created.remarks,
+        overrunClassification: created.overrunClassification,
+        projectedCumulativeQty: overrun.projectedQty,
+        contractQty: item.contractQty,
+        overrunQty: overrun.overrunQty,
         status: created.status,
       },
     });

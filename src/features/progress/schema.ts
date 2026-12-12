@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { overrunClassificationValues, type OverrunClassification } from "@/lib/progress-overrun";
+
+export { OVERRUN_CLASSIFICATION_LABELS, overrunClassificationValues } from "@/lib/progress-overrun";
+export type { OverrunClassification } from "@/lib/progress-overrun";
 
 /**
  * Progress submission per Work Item (UC-06 / UC-07 — SCRUM-51).
@@ -46,6 +50,8 @@ export const progressEntryInputSchema = z.object({
     .transform((v) => (v && v.length > 0 ? v : null))
     .refine((v) => v === null || /^https?:\/\/\S+$/i.test(v), "Tautan evidence harus berupa URL http(s) yang valid."),
   remarks: optionalText(500, "Catatan"),
+  /** Required only when the submission pushes the cumulative past Contract Qty (SCRUM-52). */
+  overrunClassification: z.enum(overrunClassificationValues).default("none"),
 });
 
 export type ProgressEntryInput = z.input<typeof progressEntryInputSchema>;
@@ -64,6 +70,7 @@ export interface ProgressEntryRecord {
   evidenceUrl: string | null;
   remarks: string | null;
   status: ProgressEntryStatus;
+  overrunClassification: OverrunClassification;
   submittedByName: string | null;
   reviewNotes: string | null;
   reviewedByName: string | null;

@@ -10,6 +10,7 @@ import { computeCanonicalProgress, type WorkItemProgressResult } from "@/lib/pro
 import type { ProjectSummary } from "@/features/project/schema";
 import type { WorkItemRecord } from "@/features/wbs/schema";
 import {
+  OVERRUN_CLASSIFICATION_LABELS,
   PROGRESS_STATUS_META,
   PROGRESS_SUBMIT_ROLES,
   type ProgressEntryRecord,
@@ -134,6 +135,11 @@ export function ProgressPanel({ activeProject, workItems, entries, rule }: Progr
                         <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-900">
                           {item.itemCode}
                         </span>
+                        {item.isProjectedOverrun && (
+                          <span className="ml-1.5 inline-flex rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-700">
+                            {item.isOverrun ? "Overrun" : "Proyeksi Overrun"}
+                          </span>
+                        )}
                         <p className="mt-1 text-foreground">{item.description}</p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-right align-top font-mono text-xs">
@@ -210,6 +216,11 @@ export function ProgressPanel({ activeProject, workItems, entries, rule }: Progr
                       </td>
                       <td className="px-4 py-3">
                         <span className="font-mono text-xs font-semibold">{entry.itemCode}</span>
+                        {entry.overrunClassification !== "none" && (
+                          <span className="ml-1.5 inline-flex rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-700">
+                            Overrun · {OVERRUN_CLASSIFICATION_LABELS[entry.overrunClassification]}
+                          </span>
+                        )}
                         {entry.remarks && <p className="mt-0.5 text-xs text-muted-foreground">{entry.remarks}</p>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs">

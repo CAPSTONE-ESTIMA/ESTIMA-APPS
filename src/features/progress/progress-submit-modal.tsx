@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, X } from "lucide-react";
+import { AlertTriangle, Ban, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { WorkItemProgressResult } from "@/lib/progress-engine";
+import { evaluateOverrun } from "@/lib/progress-overrun";
 import { submitProgressAction } from "./actions";
 import {
+  OVERRUN_CLASSIFICATION_LABELS,
+  overrunClassificationValues,
   progressEntryInputSchema,
   type ParsedProgressEntryInput,
   type ProgressEntryInput,
@@ -42,6 +45,7 @@ export function ProgressSubmitModal({ projectId, item, rule, onClose, onSuccess 
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<ProgressEntryInput, unknown, ParsedProgressEntryInput>({
     resolver: zodResolver(progressEntryInputSchema),
@@ -52,8 +56,22 @@ export function ProgressSubmitModal({ projectId, item, rule, onClose, onSuccess 
       qtyThisPeriod: "" as unknown as number,
       evidenceUrl: "",
       remarks: "",
+      overrunClassification: "none",
     },
   });
+
+  const qtyRaw = Number(useWatch({ control, name: "qtyThisPeriod" }));
+  const classification = useWatch({ control, name: "overrunClassification" });
+  const overrun = evaluateOverrun({
+    contractQty: item.contractQty,
+    approvedQty: item.cumulativeApproved,
+    pendingQty: item.pendingQty,
+    qtyThisPeriod: Number.isFinite(qtyRaw) ? qtyRaw : 0,
+    policy: rule.overrunPolicy,
+    classification: classification ?? "none",
+  });
+  const isOverrun = overrun.status !== "ok";
+  const isBlocked = overrun.status === "blocked";
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -69,7 +87,15 @@ export function ProgressSubmitModal({ projectId, item, rule, onClose, onSuccess 
       setServerError("Tautan evidence wajib diisi sesuai calculation rule proyek ini.");
       return;
     }
-    const res = await submitProgressAction(projectId, values);
+    if (overrun.status === "needs_classification") {
+      setServerError("Pilih klasifikasi overrun sebelum mengajukan.");
+      return;
+    }
+    if (isBlocked) return;
+    const res = await submitProgressAction(projectId, {
+      ...values,
+      overrunClassification: isOverrun ? values.overrunClassification : "none",
+    });
     if (!res.ok) {
       setServerError(res.error);
       return;
@@ -147,6 +173,46 @@ export function ProgressSubmitModal({ projectId, item, rule, onClose, onSuccess 
             {errors.qtyThisPeriod && <p className="text-xs text-red-600">{errors.qtyThisPeriod.message}</p>}
           </label>
 
+          {isOverrun && (
+            <div
+              role="alert"
+              className={
+                isBlocked
+                  ? "space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+                  : "space-y-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+              }
+            >
+              <p className="flex items-start gap-2 font-semibold">
+                {isBlocked ? <Ban className="mt-0.5 size-4 shrink-0" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" />}
+                {isBlocked ? "Pengajuan diblokir (Block Overrun)" : "Warning Overrun"}
+              </p>
+              <p className="font-mono text-xs">
+                Proyeksi kumulatif {overrun.projectedQty} {item.uom} &gt; Contract Qty {item.contractQty} {item.uom}
+                {" "}(lebih {overrun.overrunQty} {item.uom}).
+              </p>
+              {isBlocked ? (
+                <p className="text-xs">
+                  Calculation rule proyek tidak mengizinkan kuantitas melebihi Contract Qty. Hubungi Project Control
+                  untuk revisi Contract Qty.
+                </p>
+              ) : (
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium">Klasifikasi overrun *</span>
+                  <select {...register("overrunClassification")} className={inputClass}>
+                    <option value="none">— Pilih klasifikasi —</option>
+                    {overrunClassificationValues
+                      .filter((v) => v !== "none")
+                      .map((v) => (
+                        <option key={v} value={v}>
+                          {OVERRUN_CLASSIFICATION_LABELS[v]}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-slate-700">
               Tautan evidence {rule.requireEvidenceForProgress ? "*" : "(opsional)"}
@@ -184,7 +250,7 @@ export function ProgressSubmitModal({ projectId, item, rule, onClose, onSuccess 
             <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
               Batal
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" disabled={isSubmitting || isBlocked}>
               {isSubmitting && <Loader2 className="size-4 animate-spin" />}
               Ajukan Progress
             </Button>
