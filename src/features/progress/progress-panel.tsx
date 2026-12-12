@@ -17,6 +17,7 @@ import {
   type ProgressRuleView,
 } from "./schema";
 import { ProgressSubmitModal } from "./progress-submit-modal";
+import { ProgressReviewQueue } from "./progress-review-queue";
 
 interface ProgressPanelProps {
   activeProject: ProjectSummary;
@@ -66,6 +67,7 @@ export function ProgressPanel({ activeProject, workItems, entries, rule }: Progr
 
   const statusByItem = useMemo(() => new Map(workItems.map((w) => [w.id, w.status])), [workItems]);
   const canSubmit = (PROGRESS_SUBMIT_ROLES as readonly string[]).includes(activeProject.role);
+  const canReview = activeProject.role === rule.progressApproverRole;
 
   return (
     <div className="space-y-6">
@@ -96,6 +98,14 @@ export function ProgressPanel({ activeProject, workItems, entries, rule }: Progr
           </button>
         </div>
       )}
+
+      <ProgressReviewQueue
+        projectId={activeProject.id}
+        entries={entries}
+        rule={rule}
+        canReview={canReview}
+        onDecided={setFeedback}
+      />
 
       {workItems.length === 0 ? (
         <section className="rounded-md border border-border bg-white p-10 text-center">

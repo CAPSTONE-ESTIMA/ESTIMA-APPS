@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
-import { submitProgressEntry } from "@/server/services/progress.service";
-import type { ProgressEntryInput } from "./schema";
+import { reviewProgressEntry, submitProgressEntry } from "@/server/services/progress.service";
+import type { ProgressEntryInput, ProgressReviewInput } from "./schema";
 
 export type ProgressActionResult = { ok: true } | { ok: false; error: string };
 
@@ -31,6 +31,20 @@ export async function submitProgressAction(
 ): Promise<ProgressActionResult> {
   try {
     await submitProgressEntry(projectId, input);
+    revalidateProgressViews();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatProgressError(err) };
+  }
+}
+
+export async function reviewProgressAction(
+  projectId: string,
+  entryId: string,
+  input: ProgressReviewInput
+): Promise<ProgressActionResult> {
+  try {
+    await reviewProgressEntry(projectId, entryId, input);
     revalidateProgressViews();
     return { ok: true };
   } catch (err) {

@@ -85,3 +85,30 @@ export interface ProgressRuleView {
   progressApproverRole: "project_control" | "manager";
   requireEvidenceForProgress: boolean;
 }
+
+/** Review decision on a submitted entry (UC-08 — SCRUM-53). */
+export const progressReviewDecisionValues = ["approved", "returned"] as const;
+export type ProgressReviewDecision = (typeof progressReviewDecisionValues)[number];
+
+export const progressReviewInputSchema = z
+  .object({
+    decision: z.enum(progressReviewDecisionValues),
+    reviewNotes: optionalText(500, "Catatan review"),
+  })
+  .superRefine((value, ctx) => {
+    if (value.decision === "returned" && (value.reviewNotes ?? "").length < 3) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["reviewNotes"],
+        message: "Catatan review wajib diisi minimal 3 karakter saat mengembalikan progress.",
+      });
+    }
+  });
+
+export type ProgressReviewInput = z.input<typeof progressReviewInputSchema>;
+export type ParsedProgressReviewInput = z.output<typeof progressReviewInputSchema>;
+
+export const PROGRESS_APPROVER_LABELS: Record<ProgressRuleView["progressApproverRole"], string> = {
+  project_control: "Project Control",
+  manager: "Project Manager",
+};

@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/server/db";
 import { progressEntries, projects, user, workItems } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
-import type { ParsedProgressEntryInput } from "@/features/progress/schema";
+import type { ParsedProgressEntryInput, ParsedProgressReviewInput } from "@/features/progress/schema";
 import {
   OVERRUN_CLASSIFICATION_LABELS,
   evaluateOverrun,
@@ -161,5 +161,72 @@ export async function createProgressEntryRecord(
     });
 
     return created;
+  });
+}
+
+export async function reviewProgressEntryRecord(
+  projectId: string,
+  entryId: string,
+  actorId: string,
+  input: ParsedProgressReviewInput
+) {
+  return getDb().transaction(async (tx) => {
+    const [entry] = await tx
+      .select({
+        id: progressEntries.id,
+        status: progressEntries.status,
+        periodLabel: progressEntries.periodLabel,
+        qtyThisPeriod: progressEntries.qtyThisPeriod,
+        overrunClassification: progressEntries.overrunClassification,
+        itemCode: workItems.itemCode,
+        uom: workItems.uom,
+      })
+      .from(progressEntries)
+      .innerJoin(workItems, eq(workItems.id, progressEntries.workItemId))
+      .where(and(eq(progressEntries.id, entryId), eq(progressEntries.projectId, projectId)))
+      .limit(1)
+      .for("update", { of: progressEntries });
+
+    if (!entry) {
+      throw new Error("Entri progress tidak ditemukan pada proyek ini.");
+    }
+    if (entry.status !== "submitted") {
+      throw new Error(`Entri progress [${entry.itemCode}] sudah diputuskan (status: ${entry.status}).`);
+    }
+
+    const reviewedAt = new Date();
+    const [updated] = await tx
+      .update(progressEntries)
+      .set({
+        status: input.decision,
+        reviewNotes: input.reviewNotes,
+        reviewedBy: actorId,
+        reviewedAt,
+        updatedAt: reviewedAt,
+      })
+      .where(eq(progressEntries.id, entry.id))
+      .returning();
+
+    const verb = input.decision === "approved" ? "Menyetujui" : "Mengembalikan";
+    await writeAuditEvent(tx, {
+      projectId,
+      actorId,
+      action: input.decision === "approved" ? "progress.approved" : "progress.returned",
+      entityType: "progress_entry",
+      entityId: entry.id,
+      summary:
+        `${verb} progress [${entry.itemCode}] ${entry.qtyThisPeriod} ${entry.uom} periode ${entry.periodLabel}` +
+        (input.reviewNotes ? ` — ${input.reviewNotes}` : ""),
+      before: { status: entry.status },
+      after: {
+        status: updated.status,
+        reviewNotes: updated.reviewNotes,
+        itemCode: entry.itemCode,
+        qtyThisPeriod: entry.qtyThisPeriod,
+        overrunClassification: entry.overrunClassification,
+      },
+    });
+
+    return updated;
   });
 }
