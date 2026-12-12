@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
+  describeInsulationSpec,
   INSULATION_STATUS_META,
   INSULATION_TYPE_META,
   INSULATION_UNIT_LABELS,
@@ -38,6 +39,7 @@ export function InsulationFormModal({
     register,
     handleSubmit,
     setValue,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<InsulationInput>({
     resolver: zodResolver(insulationInputSchema),
@@ -304,6 +306,8 @@ export function InsulationFormModal({
                 </select>
               </div>
             </div>
+
+            <SpecPreview control={control} />
           </div>
 
           {/* Progress Stage */}
@@ -381,6 +385,37 @@ export function InsulationFormModal({
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+/** Live one-line technical spec, so the supervisor can check it before saving (SCRUM-56). */
+function SpecPreview({ control }: { control: Control<InsulationInput> }) {
+  const [insulationType, material, thicknessMm, claddingType, quantity, unit] = useWatch({
+    control,
+    name: ["insulationType", "material", "thicknessMm", "claddingType", "quantity", "unit"],
+  });
+  const valid =
+    material?.trim().length >= 2 &&
+    claddingType?.trim().length >= 2 &&
+    Number.isFinite(thicknessMm) &&
+    thicknessMm > 0 &&
+    Number.isFinite(quantity) &&
+    quantity > 0;
+
+  return (
+    <div
+      aria-live="polite"
+      className={
+        valid
+          ? "rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900"
+          : "rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-500"
+      }
+    >
+      <span className="font-semibold uppercase tracking-wide">Spesifikasi: </span>
+      {valid
+        ? describeInsulationSpec({ insulationType, material: material.trim(), thicknessMm, claddingType: claddingType.trim(), quantity, unit })
+        : "Lengkapi material, ketebalan (> 0 mm), cladding, dan quantity (> 0)."}
     </div>
   );
 }

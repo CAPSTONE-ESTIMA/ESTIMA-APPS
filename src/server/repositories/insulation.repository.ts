@@ -3,7 +3,11 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { insulationWorks } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
-import type { InsulationInput, InsulationStatus } from "@/features/insulation/schema";
+import {
+  describeInsulationSpec,
+  type InsulationInput,
+  type InsulationStatus,
+} from "@/features/insulation/schema";
 
 export async function listInsulationByProject(projectId: string) {
   return getDb()
@@ -49,6 +53,7 @@ export async function createInsulationRecord(
       action: "insulation.created",
       entityType: "insulation_work",
       entityId: created.id,
+      summary: `Meregister insulasi [${created.workCode}] ${created.equipmentOrLine} — ${describeInsulationSpec(created)}`,
       after: created,
       metadata: {
         workCode: created.workCode,
@@ -76,6 +81,8 @@ export async function updateInsulationRecord(
       .where(and(eq(insulationWorks.id, workId), eq(insulationWorks.projectId, projectId)))
       .limit(1)
       .for("update");
+
+    if (!existing) throw new Error("Item insulasi tidak ditemukan.");
 
     const [updated] = await tx
       .update(insulationWorks)
@@ -107,6 +114,7 @@ export async function updateInsulationRecord(
       action: "insulation.updated",
       entityType: "insulation_work",
       entityId: updated.id,
+      summary: `Memperbarui insulasi [${updated.workCode}] — ${describeInsulationSpec(updated)}`,
       before: existing,
       after: updated,
       metadata: {
@@ -181,6 +189,7 @@ export async function deleteInsulationRecord(projectId: string, workId: string, 
       action: "insulation.deleted",
       entityType: "insulation_work",
       entityId: deleted.id,
+      summary: `Menghapus insulasi [${deleted.workCode}] ${deleted.equipmentOrLine} — ${describeInsulationSpec(deleted)}`,
       before: deleted,
       metadata: {
         workCode: deleted.workCode,
