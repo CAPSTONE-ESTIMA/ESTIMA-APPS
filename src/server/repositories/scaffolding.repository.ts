@@ -3,6 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { scaffolds } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
+import { resolveWorkItemLink } from "@/server/repositories/wbs.repository";
 import {
   calcScaffoldVolume,
   type ScaffoldInput,
@@ -22,6 +23,7 @@ export async function createScaffoldRecord(projectId: string, actorId: string, i
   const normalizedCode = input.scaffoldCode.trim().toUpperCase();
 
   return getDb().transaction(async (tx) => {
+    const linkedWorkItem = await resolveWorkItemLink(tx, projectId, input.workItemId);
     const [created] = await tx
       .insert(scaffolds)
       .values({
@@ -42,6 +44,7 @@ export async function createScaffoldRecord(projectId: string, actorId: string, i
         lastInspectionDate: input.lastInspectionDate?.trim() || null,
         nextInspectionDate: input.nextInspectionDate?.trim() || null,
         notes: input.notes?.trim() || null,
+        workItemId: linkedWorkItem?.id ?? null,
         createdBy: actorId,
       })
       .returning();
@@ -65,6 +68,7 @@ export async function createScaffoldRecord(projectId: string, actorId: string, i
         volumeM3: createdVolume,
         status: created.status,
         tagStatus: created.tagStatus,
+        workItemCode: linkedWorkItem?.itemCode ?? null,
       },
     });
 
@@ -88,6 +92,11 @@ export async function updateScaffoldRecord(
       .limit(1);
 
     if (!existing) throw new Error("Scaffold tidak ditemukan.");
+    const linkedWorkItem = await resolveWorkItemLink(tx, projectId, input.workItemId);
+    const previousWorkItem =
+      existing.workItemId === linkedWorkItem?.id
+        ? linkedWorkItem
+        : await resolveWorkItemLink(tx, projectId, existing.workItemId);
 
     const [updated] = await tx
       .update(scaffolds)
@@ -108,6 +117,7 @@ export async function updateScaffoldRecord(
         lastInspectionDate: input.lastInspectionDate?.trim() || null,
         nextInspectionDate: input.nextInspectionDate?.trim() || null,
         notes: input.notes?.trim() || null,
+        workItemId: linkedWorkItem?.id ?? null,
         updatedAt: new Date(),
       })
       .where(and(eq(scaffolds.id, scaffoldId), eq(scaffolds.projectId, projectId)))
@@ -131,6 +141,7 @@ export async function updateScaffoldRecord(
         widthM: existing.widthM,
         heightM: existing.heightM,
         volumeM3: calcScaffoldVolume(existing.lengthM, existing.widthM, existing.heightM),
+        workItemCode: previousWorkItem?.itemCode ?? null,
       },
       after: {
         scaffoldCode: updated.scaffoldCode,
@@ -142,6 +153,7 @@ export async function updateScaffoldRecord(
         widthM: updated.widthM,
         heightM: updated.heightM,
         volumeM3: calcScaffoldVolume(updated.lengthM, updated.widthM, updated.heightM),
+        workItemCode: linkedWorkItem?.itemCode ?? null,
       },
     });
 

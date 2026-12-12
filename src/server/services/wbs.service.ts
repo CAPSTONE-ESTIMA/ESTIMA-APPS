@@ -5,6 +5,7 @@ import {
   createWorkItemRecord,
   deleteWbsNodeRecord,
   deleteWorkItemRecord,
+  listFieldLinksByProject,
   listWbsNodesByProject,
   listWorkItemsByProject,
   updateWbsNodeRecord,
@@ -13,9 +14,11 @@ import {
 import {
   wbsNodeInputSchema,
   workItemInputSchema,
+  type LinkedFieldRecord,
   type WbsNodeInput,
   type WbsNodeRecord,
   type WorkItemInput,
+  type WorkItemOption,
   type WorkItemRecord,
 } from "@/features/wbs/schema";
 
@@ -95,4 +98,42 @@ export async function updateWorkItem(projectId: string, itemId: string, rawInput
 export async function deleteWorkItem(projectId: string, itemId: string) {
   const { session } = await requireProjectAccess(projectId, [...WBS_WRITE_ROLES]);
   return deleteWorkItemRecord(projectId, itemId, session.user.id);
+}
+
+/** Work Items offered in the scaffold / insulation "Work Item terkait" select (SCRUM-58). */
+export async function listWorkItemOptions(projectId: string): Promise<WorkItemOption[]> {
+  await requireProjectAccess(projectId);
+  const rows = await listWorkItemsByProject(projectId);
+  return rows.map((row) => ({
+    id: row.id,
+    itemCode: row.itemCode,
+    description: row.description,
+    discipline: row.discipline,
+    uom: row.uom,
+  }));
+}
+
+export async function listProjectFieldLinks(projectId: string): Promise<LinkedFieldRecord[]> {
+  await requireProjectAccess(projectId);
+  const { scaffoldRows, insulationRows } = await listFieldLinksByProject(projectId);
+  return [
+    ...scaffoldRows.map((row) => ({
+      id: row.id,
+      workItemId: row.workItemId as string,
+      kind: "scaffold" as const,
+      code: row.code,
+      label: `${row.area} — ${row.location}`,
+      status: row.status,
+      progressPercent: null,
+    })),
+    ...insulationRows.map((row) => ({
+      id: row.id,
+      workItemId: row.workItemId as string,
+      kind: "insulation" as const,
+      code: row.code,
+      label: row.equipmentOrLine,
+      status: row.status,
+      progressPercent: row.progressPercent,
+    })),
+  ];
 }

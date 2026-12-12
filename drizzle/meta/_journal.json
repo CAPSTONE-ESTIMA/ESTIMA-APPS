@@ -78,6 +78,20 @@
       "when": 1797000000000,
       "tag": "0011_progress_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797010000000,
+      "tag": "0012_insulation_spec_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797020000000,
+      "tag": "0013_field_work_item_links",
+      "breakpoints": true
     }
   ]
 }

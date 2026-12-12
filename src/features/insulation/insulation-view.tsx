@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { summarizeInsulationStages, stageStep } from "@/lib/insulation-stages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -15,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ProjectSummary } from "@/features/project/schema";
+import type { WorkItemOption } from "@/features/wbs/schema";
 import {
   INSULATION_STATUS_META,
   INSULATION_TYPE_META,
@@ -30,6 +32,7 @@ import { InsulationFormModal } from "./insulation-form-modal";
 interface InsulationViewProps {
   activeProject: ProjectSummary | null;
   items: InsulationWorkItem[];
+  workItems: WorkItemOption[];
 }
 
 const TYPE_FILTERS: { value: "all" | InsulationType; label: string }[] = [
@@ -41,8 +44,9 @@ const TYPE_FILTERS: { value: "all" | InsulationType; label: string }[] = [
   { value: "personnel_protection", label: "PP" },
 ];
 
-export function InsulationView({ activeProject, items }: InsulationViewProps) {
+export function InsulationView({ activeProject, items, workItems }: InsulationViewProps) {
   const router = useRouter();
+  const workItemCodes = useMemo(() => new Map(workItems.map((w) => [w.id, w.itemCode])), [workItems]);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | InsulationType>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | InsulationStatus>("all");
@@ -73,6 +77,8 @@ export function InsulationView({ activeProject, items }: InsulationViewProps) {
       completed,
     };
   }, [items]);
+
+  const stageSummary = useMemo(() => summarizeInsulationStages(items), [items]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -236,6 +242,55 @@ export function InsulationView({ activeProject, items }: InsulationViewProps) {
         </section>
       </div>
 
+      {/* 8-stage pipeline (SCRUM-57): item count per stage; click a stage to filter the register. */}
+      <section aria-label="Ringkasan item per stage" className="rounded-md border border-border bg-white p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Progress 8 Tahap — jumlah item per stage
+          </h2>
+          {statusFilter !== "all" && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter("all")}
+              className="text-xs font-medium text-blue-700 hover:underline"
+            >
+              Tampilkan semua stage
+            </button>
+          )}
+        </div>
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+          {insulationStatusValues.map((stage) => {
+            const meta = INSULATION_STATUS_META[stage];
+            const count = stageSummary.counts[stage];
+            const active = statusFilter === stage;
+            return (
+              <li key={stage}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(active ? "all" : stage)}
+                  className={cn(
+                    "flex h-full w-full flex-col rounded-md border px-3 py-2.5 text-left transition-colors",
+                    active
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : count > 0
+                      ? cn(meta.badgeClass, "hover:brightness-95")
+                      : "border-slate-200 bg-white text-slate-400 hover:bg-slate-50"
+                  )}
+                >
+                  <span className="font-mono text-[10px] font-semibold opacity-80">
+                    {stageStep(stage)}/8 · {meta.defaultProgress}%
+                  </span>
+                  <span className="mt-0.5 text-[11px] font-semibold leading-tight">{meta.label}</span>
+                  <span className="mt-1.5 font-mono text-xl font-semibold">{count}</span>
+                  <span className="font-mono text-[10px] opacity-80">{stageSummary.percents[stage]}% item</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
       {feedback && (
         <div
           role="status"
@@ -372,6 +427,16 @@ export function InsulationView({ activeProject, items }: InsulationViewProps) {
                         <p className="mt-1.5 font-mono text-[11px] text-muted-foreground">
                           {item.workPackage}
                         </p>
+                        {item.workItemId && workItemCodes.get(item.workItemId) && (
+                          <p className="mt-1.5">
+                            <span
+                              title="Work Item WBS terkait"
+                              className="inline-flex items-center rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700"
+                            >
+                              WI {workItemCodes.get(item.workItemId)}
+                            </span>
+                          </p>
+                        )}
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
@@ -503,6 +568,7 @@ export function InsulationView({ activeProject, items }: InsulationViewProps) {
           key={editing?.id ?? "new-insulation"}
           projectId={activeProject.id}
           item={editing}
+          workItems={workItems}
           onClose={() => setModalOpen(false)}
           onSuccess={() => {
             setFeedback({

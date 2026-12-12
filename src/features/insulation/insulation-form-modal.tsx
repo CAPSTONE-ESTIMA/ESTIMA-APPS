@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
+  describeInsulationSpec,
   INSULATION_STATUS_META,
   INSULATION_TYPE_META,
   INSULATION_UNIT_LABELS,
@@ -17,10 +18,13 @@ import {
   type InsulationWorkItem,
 } from "./schema";
 import { createInsulationAction, updateInsulationAction } from "./actions";
+import { WorkItemSelect } from "@/features/wbs/work-item-select";
+import type { WorkItemOption } from "@/features/wbs/schema";
 
 interface InsulationFormModalProps {
   projectId: string;
   item?: InsulationWorkItem | null;
+  workItems: WorkItemOption[];
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -28,6 +32,7 @@ interface InsulationFormModalProps {
 export function InsulationFormModal({
   projectId,
   item,
+  workItems,
   onClose,
   onSuccess,
 }: InsulationFormModalProps) {
@@ -38,6 +43,7 @@ export function InsulationFormModal({
     register,
     handleSubmit,
     setValue,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<InsulationInput>({
     resolver: zodResolver(insulationInputSchema),
@@ -57,6 +63,7 @@ export function InsulationFormModal({
           status: item.status,
           progressPercent: item.progressPercent,
           notes: item.notes ?? "",
+          workItemId: item.workItemId ?? "",
         }
       : {
           workCode: "",
@@ -73,6 +80,7 @@ export function InsulationFormModal({
           status: "not_started",
           progressPercent: 0,
           notes: "",
+          workItemId: "",
         },
   });
 
@@ -304,6 +312,8 @@ export function InsulationFormModal({
                 </select>
               </div>
             </div>
+
+            <SpecPreview control={control} />
           </div>
 
           {/* Progress Stage */}
@@ -351,6 +361,13 @@ export function InsulationFormModal({
             </div>
           </div>
 
+          <WorkItemSelect
+            id="ins-work-item"
+            options={workItems}
+            registration={register("workItemId")}
+            preferredDiscipline="insulation"
+          />
+
           <div>
             <label htmlFor="ins-notes" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-700">
               Catatan QC / Lapangan
@@ -381,6 +398,37 @@ export function InsulationFormModal({
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+/** Live one-line technical spec, so the supervisor can check it before saving (SCRUM-56). */
+function SpecPreview({ control }: { control: Control<InsulationInput> }) {
+  const [insulationType, material, thicknessMm, claddingType, quantity, unit] = useWatch({
+    control,
+    name: ["insulationType", "material", "thicknessMm", "claddingType", "quantity", "unit"],
+  });
+  const valid =
+    material?.trim().length >= 2 &&
+    claddingType?.trim().length >= 2 &&
+    Number.isFinite(thicknessMm) &&
+    thicknessMm > 0 &&
+    Number.isFinite(quantity) &&
+    quantity > 0;
+
+  return (
+    <div
+      aria-live="polite"
+      className={
+        valid
+          ? "rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900"
+          : "rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-500"
+      }
+    >
+      <span className="font-semibold uppercase tracking-wide">Spesifikasi: </span>
+      {valid
+        ? describeInsulationSpec({ insulationType, material: material.trim(), thicknessMm, claddingType: claddingType.trim(), quantity, unit })
+        : "Lengkapi material, ketebalan (> 0 mm), cladding, dan quantity (> 0)."}
     </div>
   );
 }

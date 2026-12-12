@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalWorkItemIdSchema } from "@/features/wbs/schema";
 
 export const insulationTypeValues = [
   "hot",
@@ -116,17 +117,46 @@ export const insulationInputSchema = z.object({
   equipmentOrLine: z.string().trim().min(2, "Equipment / Line Number wajib diisi.").max(160),
   insulationType: z.enum(insulationTypeValues),
   material: z.string().trim().min(2, "Material insulasi wajib diisi.").max(120),
-  thicknessMm: z.number().int("Ketebalan harus bilangan bulat (mm).").positive("Ketebalan harus > 0").max(1000),
+  thicknessMm: z
+    .number({ error: "Ketebalan wajib diisi dalam mm." })
+    .int("Ketebalan harus bilangan bulat (mm).")
+    .positive("Ketebalan harus lebih besar dari 0 mm.")
+    .max(1000, "Ketebalan maksimal 1000 mm."),
   claddingType: z.string().trim().min(2, "Tipe cladding/jacketing wajib diisi.").max(120),
   dimension: z.string().trim().max(120).optional().or(z.literal("")),
-  quantity: z.number().positive("Quantity harus > 0").max(1_000_000),
+  quantity: z
+    .number({ error: "Quantity wajib diisi." })
+    .positive("Quantity harus lebih besar dari 0.")
+    .max(1_000_000, "Quantity maksimal 1.000.000."),
   unit: z.enum(insulationUnitValues),
   status: z.enum(insulationStatusValues),
   progressPercent: z.number().int().min(0).max(100),
   notes: z.string().trim().max(500).optional().or(z.literal("")),
+  /** Optional link to a contract Work Item (SCRUM-58). */
+  workItemId: optionalWorkItemIdSchema,
 });
 
 export type InsulationInput = z.infer<typeof insulationInputSchema>;
+
+/**
+ * One-line technical spec used in audit summaries and previews (SCRUM-56), e.g.
+ * "Hot Thermal · Rockwool 50 mm · cladding Aluminium 0.7 mm · 120 m²".
+ */
+export function describeInsulationSpec(item: {
+  insulationType: InsulationType;
+  material: string;
+  thicknessMm: number;
+  claddingType: string;
+  quantity: number;
+  unit: InsulationUnit;
+}) {
+  return [
+    INSULATION_TYPE_META[item.insulationType].label,
+    `${item.material} ${item.thicknessMm} mm`,
+    `cladding ${item.claddingType}`,
+    `${item.quantity} ${INSULATION_UNIT_LABELS[item.unit]}`,
+  ].join(" · ");
+}
 
 export interface InsulationWorkItem {
   id: string;
@@ -145,6 +175,7 @@ export interface InsulationWorkItem {
   status: InsulationStatus;
   progressPercent: number;
   notes: string | null;
+  workItemId: string | null;
   createdAt: string;
   updatedAt: string;
 }

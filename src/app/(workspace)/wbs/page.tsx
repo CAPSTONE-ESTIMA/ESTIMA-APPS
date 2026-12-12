@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
 import {
+  listProjectFieldLinks,
   listProjectWbsNodes,
   listProjectWorkItems,
 } from "@/server/services/wbs.service";
@@ -17,12 +18,15 @@ export default async function WbsPage() {
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
-  const [nodes, workItems] = activeProject
+  const [nodes, workItems, fieldLinks] = activeProject
     ? await Promise.all([
         listProjectWbsNodes(activeProject.id),
         listProjectWorkItems(activeProject.id),
+        listProjectFieldLinks(activeProject.id),
       ])
-    : [[], []];
+    : [[], [], []];
 
-  return <WbsView activeProject={activeProject} nodes={nodes} workItems={workItems} />;
+  return (
+    <WbsView activeProject={activeProject} nodes={nodes} workItems={workItems} fieldLinks={fieldLinks} />
+  );
 }

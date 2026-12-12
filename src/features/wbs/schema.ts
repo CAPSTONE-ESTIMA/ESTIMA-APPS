@@ -154,3 +154,26 @@ export interface WorkItemRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Minimal Work Item info for "link to Work Item" selects in field modules (SCRUM-58). */
+export interface WorkItemOption {
+  id: string;
+  itemCode: string;
+  description: string;
+  discipline: WbsDiscipline;
+  uom: string;
+}
+
+/** A scaffold unit or insulation item linked to a Work Item, shown on the WBS page (SCRUM-58). */
+export interface LinkedFieldRecord {
+  id: string;
+  workItemId: string;
+  kind: "scaffold" | "insulation";
+  code: string;
+  label: string;
+  status: string;
+  progressPercent: number | null;
+}
+
+/** Optional Work Item id as submitted by a form: "" means "not linked". */
+export const optionalWorkItemIdSchema = z.string().trim().max(64).optional().or(z.literal(""));

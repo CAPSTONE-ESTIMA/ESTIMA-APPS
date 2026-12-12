@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalWorkItemIdSchema } from "@/features/wbs/schema";
 
 export const scaffoldStatusValues = [
   "requested",
@@ -142,6 +143,8 @@ export const scaffoldInputSchema = z.object({
   lastInspectionDate: z.string().trim().max(20).optional().or(z.literal("")),
   nextInspectionDate: z.string().trim().max(20).optional().or(z.literal("")),
   notes: z.string().trim().max(500).optional().or(z.literal("")),
+  /** Optional link to a contract Work Item (SCRUM-58). */
+  workItemId: optionalWorkItemIdSchema,
 });
 
 export type ScaffoldInput = z.infer<typeof scaffoldInputSchema>;
@@ -165,6 +168,7 @@ export interface ScaffoldItem {
   lastInspectionDate: string | null;
   nextInspectionDate: string | null;
   notes: string | null;
+  workItemId: string | null;
   createdAt: string;
   updatedAt: string;
 }

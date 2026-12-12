@@ -3,7 +3,14 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { insulationWorks } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
-import type { InsulationInput, InsulationStatus } from "@/features/insulation/schema";
+import { resolveWorkItemLink } from "@/server/repositories/wbs.repository";
+import { stageDirection } from "@/lib/insulation-stages";
+import {
+  INSULATION_STATUS_META,
+  describeInsulationSpec,
+  type InsulationInput,
+  type InsulationStatus,
+} from "@/features/insulation/schema";
 
 export async function listInsulationByProject(projectId: string) {
   return getDb()
@@ -21,6 +28,7 @@ export async function createInsulationRecord(
   const normalizedCode = input.workCode.trim().toUpperCase();
 
   return getDb().transaction(async (tx) => {
+    const linkedWorkItem = await resolveWorkItemLink(tx, projectId, input.workItemId);
     const [created] = await tx
       .insert(insulationWorks)
       .values({
@@ -39,6 +47,7 @@ export async function createInsulationRecord(
         status: input.status,
         progressPercent: input.progressPercent,
         notes: input.notes?.trim() || null,
+        workItemId: linkedWorkItem?.id ?? null,
         createdBy: actorId,
       })
       .returning();
@@ -49,9 +58,14 @@ export async function createInsulationRecord(
       action: "insulation.created",
       entityType: "insulation_work",
       entityId: created.id,
+      summary:
+        `Meregister insulasi [${created.workCode}] ${created.equipmentOrLine} — ${describeInsulationSpec(created)}` +
+        (linkedWorkItem ? `; tertaut ke Work Item [${linkedWorkItem.itemCode}]` : ""),
       after: created,
+      ignoreFields: ["workItemId"],
       metadata: {
         workCode: created.workCode,
+        workItemCode: linkedWorkItem?.itemCode ?? null,
         status: created.status,
         progressPercent: created.progressPercent,
       },
@@ -77,6 +91,9 @@ export async function updateInsulationRecord(
       .limit(1)
       .for("update");
 
+    if (!existing) throw new Error("Item insulasi tidak ditemukan.");
+    const linkedWorkItem = await resolveWorkItemLink(tx, projectId, input.workItemId);
+
     const [updated] = await tx
       .update(insulationWorks)
       .set({
@@ -94,6 +111,7 @@ export async function updateInsulationRecord(
         status: input.status,
         progressPercent: input.progressPercent,
         notes: input.notes?.trim() || null,
+        workItemId: linkedWorkItem?.id ?? null,
         updatedAt: new Date(),
       })
       .where(and(eq(insulationWorks.id, workId), eq(insulationWorks.projectId, projectId)))
@@ -107,10 +125,22 @@ export async function updateInsulationRecord(
       action: "insulation.updated",
       entityType: "insulation_work",
       entityId: updated.id,
+      summary:
+        `Memperbarui insulasi [${updated.workCode}] — ${describeInsulationSpec(updated)}` +
+        (existing.status !== updated.status
+          ? `; stage ${INSULATION_STATUS_META[existing.status].label} → ${INSULATION_STATUS_META[updated.status].label}`
+          : "") +
+        (existing.workItemId !== updated.workItemId
+          ? linkedWorkItem
+            ? `; ditautkan ke Work Item [${linkedWorkItem.itemCode}]`
+            : "; tautan Work Item dilepas"
+          : ""),
       before: existing,
       after: updated,
+      ignoreFields: ["workItemId"],
       metadata: {
         workCode: updated.workCode,
+        workItemCode: linkedWorkItem?.itemCode ?? null,
         status: updated.status,
         progressPercent: updated.progressPercent,
       },
@@ -135,6 +165,10 @@ export async function updateInsulationStatusRecord(
       .limit(1)
       .for("update");
 
+    if (!existing) throw new Error("Item insulasi tidak ditemukan.");
+    // Same stage and progress: nothing changed, so nothing to record in the audit trail.
+    if (existing.status === status && existing.progressPercent === progressPercent) return existing;
+
     const [updated] = await tx
       .update(insulationWorks)
       .set({
@@ -153,10 +187,17 @@ export async function updateInsulationStatusRecord(
       action: "insulation.status_changed",
       entityType: "insulation_work",
       entityId: updated.id,
-      before: existing,
-      after: updated,
+      summary:
+        `Stage insulasi [${updated.workCode}]: ${INSULATION_STATUS_META[existing.status].label} → ` +
+        `${INSULATION_STATUS_META[status].label} (${existing.progressPercent}% → ${progressPercent}%)` +
+        (stageDirection(existing.status, status) === "backward" ? " — mundur / rework" : ""),
+      before: { status: existing.status, progressPercent: existing.progressPercent },
+      after: { status, progressPercent },
       metadata: {
         workCode: updated.workCode,
+        fromStatus: existing.status,
+        toStatus: status,
+        direction: stageDirection(existing.status, status),
         status,
         progressPercent,
       },
@@ -181,6 +222,7 @@ export async function deleteInsulationRecord(projectId: string, workId: string, 
       action: "insulation.deleted",
       entityType: "insulation_work",
       entityId: deleted.id,
+      summary: `Menghapus insulasi [${deleted.workCode}] ${deleted.equipmentOrLine} — ${describeInsulationSpec(deleted)}`,
       before: deleted,
       metadata: {
         workCode: deleted.workCode,

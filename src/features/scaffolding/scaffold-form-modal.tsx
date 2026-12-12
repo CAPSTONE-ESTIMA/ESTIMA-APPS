@@ -19,6 +19,8 @@ import {
   type ScaffoldItem,
 } from "./schema";
 import { createScaffoldAction, updateScaffoldAction } from "./actions";
+import { WorkItemSelect } from "@/features/wbs/work-item-select";
+import type { WorkItemOption } from "@/features/wbs/schema";
 import { ScaffTagBadge } from "./scaff-tag-badge";
 
 interface ScaffoldFormModalProps {
@@ -26,6 +28,7 @@ interface ScaffoldFormModalProps {
   scaffold?: ScaffoldItem | null;
   defaultRequester: string;
   inspectionCycleDays: number;
+  workItems: WorkItemOption[];
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -35,6 +38,7 @@ export function ScaffoldFormModal({
   scaffold,
   defaultRequester,
   inspectionCycleDays,
+  workItems,
   onClose,
   onSuccess,
 }: ScaffoldFormModalProps) {
@@ -67,6 +71,7 @@ export function ScaffoldFormModal({
           lastInspectionDate: scaffold.lastInspectionDate ?? "",
           nextInspectionDate: scaffold.nextInspectionDate ?? "",
           notes: scaffold.notes ?? "",
+          workItemId: scaffold.workItemId ?? "",
         }
       : {
           scaffoldCode: "",
@@ -85,6 +90,7 @@ export function ScaffoldFormModal({
           lastInspectionDate: "",
           nextInspectionDate: "",
           notes: "",
+          workItemId: "",
         },
   });
 
@@ -411,6 +417,13 @@ export function ScaffoldFormModal({
               </p>
             </div>
           </div>
+
+          <WorkItemSelect
+            id="scf-work-item"
+            options={workItems}
+            registration={register("workItemId")}
+            preferredDiscipline="scaffolding"
+          />
 
           <div>
             <label htmlFor="scf-notes" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-700">
