@@ -22,7 +22,15 @@ import type { QaInspectionItem } from "@/features/quality/schema";
 import type { PunchItemRecord } from "@/features/punchlist/schema";
 import { InsulationExportButton } from "@/features/insulation/insulation-export-button";
 import { computeQaPassRate, summarizeClientApproval } from "@/lib/qa-metrics";
-import { computeResourceCostRecap } from "@/lib/cost-recap";
+import { computeResourceCostRecap, formatIdr } from "@/lib/cost-recap";
+import { computeCanonicalProgress } from "@/lib/progress-engine";
+import { isPunchOverdue, todayInTimeZone } from "@/lib/punch-rules";
+import { isOpenRequest } from "@/lib/material-rules";
+import { snapshotHealth, snapshotToRows, type ExecutiveSnapshot } from "@/lib/executive-snapshot";
+import type { WorkItemRecord } from "@/features/wbs/schema";
+import type { ProgressEntryRecord } from "@/features/progress/schema";
+import type { MaterialTransactionItem } from "@/features/materials/schema";
+import { cn } from "@/lib/utils";
 import { CostRecapSection } from "./cost-recap-section";
 
 interface ReportsViewProps {
@@ -36,7 +44,47 @@ interface ReportsViewProps {
   qaInspections: QaInspectionItem[];
   punchItems: PunchItemRecord[];
   costBasis: CostBasis;
+  workItems: WorkItemRecord[];
+  progressEntries: ProgressEntryRecord[];
+  weightBasis: "weight_factor" | "contract_qty";
+  materialTransactions: MaterialTransactionItem[];
   canExportInsulationXlsx?: boolean;
+}
+
+function SnapshotGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded border border-slate-200 bg-slate-50/70 p-4 print:break-inside-avoid print:bg-white">
+      <p className="border-b border-slate-200 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">{title}</p>
+      <div className="mt-3 space-y-3">{children}</div>
+    </div>
+  );
+}
+
+function SnapshotMetric({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "danger" | "muted";
+}) {
+  return (
+    <div>
+      <p className="text-[11px] font-semibold uppercase text-slate-500">{label}</p>
+      <p
+        className={cn(
+          "mt-0.5 font-mono text-xl font-semibold",
+          tone === "danger" ? "text-red-700" : tone === "muted" ? "text-base italic text-amber-700" : "text-foreground"
+        )}
+      >
+        {value}
+      </p>
+      <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
+    </div>
+  );
 }
 
 function escapeCsv(val: unknown): string {
@@ -75,6 +123,10 @@ export function ReportsView({
   qaInspections,
   punchItems,
   costBasis,
+  workItems,
+  progressEntries,
+  weightBasis,
+  materialTransactions,
   canExportInsulationXlsx = false,
 }: ReportsViewProps) {
   if (!activeProject) {
@@ -104,7 +156,7 @@ export function ReportsView({
     );
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimeZone();
   const code = activeProject.code;
 
   const totalPlanWeight = planning.reduce((s, a) => s + a.weightPercent, 0);
@@ -135,18 +187,83 @@ export function ReportsView({
     insulation.length > 0
       ? Math.round(insulation.reduce((s, i) => s + i.progressPercent, 0) / insulation.length)
       : 0;
-  const totalManhours = Number(
-    (
-      dailyReports.reduce((s, r) => s + r.regularHours + r.overtimeHours, 0) +
-      manpower.reduce((s, m) => s + m.regularHoursTotal + m.overtimeHoursTotal, 0)
-    ).toFixed(1)
-  );
   const lowStock = materials.filter((m) => m.stockAvailable <= m.minStock).length;
   const qaPass = computeQaPassRate(qaInspections);
   const qaApproval = summarizeClientApproval(qaInspections);
   const openPunch = punchItems.filter((p) => p.status !== "closed").length;
   const catAOpen = punchItems.filter((p) => p.category === "cat_a" && p.status !== "closed").length;
   const costRecap = computeResourceCostRecap({ manpower, materials, costBasis });
+  const progress = computeCanonicalProgress(
+    workItems.map((w) => ({
+      id: w.id,
+      itemCode: w.itemCode,
+      description: w.description,
+      uom: w.uom,
+      contractQty: w.contractQty,
+      weightFactor: w.weightFactor,
+      plannedQtyToDate: w.plannedQtyToDate,
+    })),
+    progressEntries.map((e) => ({
+      workItemId: e.workItemId,
+      periodLabel: e.periodLabel,
+      entryDate: e.entryDate,
+      qtyThisPeriod: e.qtyThisPeriod,
+      status: e.status,
+    })),
+    weightBasis
+  );
+  const hasWorkItems = workItems.length > 0;
+  const openNcr = qaInspections.filter(
+    (r) => (r.recordType === "ncr" || r.result === "failed") && r.result !== "passed"
+  ).length;
+  const overduePunch = punchItems.filter((p) => isPunchOverdue(p, today)).length;
+  const openMaterialRequests = materialTransactions.filter(isOpenRequest).length;
+
+  const snapshot: ExecutiveSnapshot = {
+    generatedOn: today,
+    project: {
+      code: activeProject.code,
+      name: activeProject.name,
+      client: activeProject.client,
+      location: activeProject.location,
+    },
+    progress: {
+      workItemCount: progress.itemCount,
+      approvedActualPercent: hasWorkItems ? progress.approvedActualPercent : null,
+      plannedPercent: hasWorkItems ? progress.plannedPercent : null,
+      pendingPercent: hasWorkItems ? progress.pendingPercent : null,
+      variancePercent: hasWorkItems ? progress.variancePercent : null,
+      overrunItemCount: progress.overrunItemCount,
+      scheduleActualPercent: totalPlanWeight > 0 ? weightedActual : null,
+      scheduleBaselinePercent: totalPlanWeight > 0 ? weightedPlan : null,
+    },
+    quality: {
+      rfiEvaluated: qaPass.evaluated,
+      rfiPassed: qaPass.passed,
+      passRate: qaPass.rate,
+      clientApprovalRate: qaApproval.rate,
+      openNcr,
+      openPunch,
+      catAOpen,
+      overduePunch,
+    },
+    resources: {
+      activeManpower: manpower.filter((m) => m.status === "active").length,
+      totalManpower: manpower.length,
+      manhours: costRecap.manpower.manhours,
+      manpowerCost: costRecap.manpower.cost,
+      materialCost: costRecap.material.cost,
+      totalCost: costRecap.totalCost,
+      lowStockItems: lowStock,
+      openMaterialRequests,
+    },
+  };
+  const health = snapshotHealth(snapshot);
+
+  function exportSnapshotCsv() {
+    downloadCsv(`${code}_executive_snapshot_${today}.csv`, ["Bagian", "Indikator", "Nilai", "Keterangan"], snapshotToRows(snapshot));
+  }
+
   const projectSettingsHref =
     activeProject.role === "manager" ? `/projects/${encodeURIComponent(activeProject.code)}` : null;
 
@@ -238,6 +355,43 @@ export function ReportsView({
         ),
     },
     {
+      title: "Permintaan & Mutasi Gudang",
+      desc: "Riwayat Request (tertaut Work Item), Issue, dan Return material beserta status dan pelaku.",
+      count: `${materialTransactions.length} transaksi · ${openMaterialRequests} permintaan terbuka`,
+      onExport: () =>
+        downloadCsv(
+          `${code}_material_transactions_${today}.csv`,
+          ["Waktu (UTC)", "Jenis", "Material Code", "Material", "Qty", "Unit", "Work Item", "Status", "Oleh", "Catatan"],
+          materialTransactions.map((t) => [
+            t.createdAt, t.type, t.materialCode, t.materialName, t.qty, t.unit,
+            t.workItemCode ?? "", t.status, t.createdByName ?? "", t.notes ?? "",
+          ])
+        ),
+    },
+    {
+      title: "Rekap Biaya Sumber Daya",
+      desc: "Biaya manpower per trade (manhour × tarif) dan material issued (qty × valuasi); tarif kosong = Belum tersedia.",
+      count: `Total ${formatIdr(costRecap.totalCost)}`,
+      onExport: () =>
+        downloadCsv(
+          `${code}_cost_recap_${today}.csv`,
+          ["Komponen", "Item", "Qty", "Satuan", "Tarif (IDR)", "Biaya (IDR)"],
+          [
+            ...costRecap.manpower.lines.map((l) => [
+              "Manpower", l.trade, l.manhours, "jam",
+              costRecap.manpower.hourlyRate ?? "Belum tersedia", l.cost ?? "Belum tersedia",
+            ]),
+            ...costRecap.material.lines.map((l) => [
+              "Material", `${l.materialCode} ${l.name}`, l.qtyIssued, l.unit,
+              costRecap.material.unitRate ?? "Belum tersedia", l.cost ?? "Belum tersedia",
+            ]),
+            ["Total", "Manpower", costRecap.manpower.manhours, "jam", "", costRecap.manpower.cost ?? "Belum tersedia"],
+            ["Total", "Material", costRecap.material.qtyIssued, "unit", "", costRecap.material.cost ?? "Belum tersedia"],
+            ["Total", "Sumber Daya", "", "", "", costRecap.totalCost ?? "Belum tersedia"],
+          ]
+        ),
+    },
+    {
       title: "QA/QC Inspection & NCR Report",
       desc: "Daftar RFI & NCR, referensi unit, inspector, hasil verifikasi, dan status Client Approval.",
       count: `${qaInspections.length} dokumen · ${qaPass.passed} passed · pass rate ${qaPass.rate === null ? "—" : `${qaPass.rate}%`}`,
@@ -269,8 +423,8 @@ export function ReportsView({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      {/* Header (layar) */}
+      <div className="flex flex-wrap items-start justify-between gap-4 print:hidden">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             ESTIMA / {activeProject.code} / Reports
@@ -279,92 +433,136 @@ export function ReportsView({
             Executive Project Control Reports
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Ringkasan performa lintas modul secara real-time, cetak laporan PDF, dan unduh spreadsheet CSV/Excel.
+            Ringkasan progress, kualitas, dan sumber daya; cetak Executive Snapshot ke PDF dan unduh spreadsheet CSV/Excel.
           </p>
         </div>
-        <Button variant="outline" onClick={() => window.print()}>
-          <Printer className="size-4" />
-          Cetak / Simpan PDF
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={exportSnapshotCsv}>
+            <Download className="size-4" />
+            Export Snapshot CSV
+          </Button>
+          <Button onClick={() => window.print()}>
+            <Printer className="size-4" />
+            Cetak / Simpan PDF
+          </Button>
+        </div>
       </div>
 
-      {/* Executive Summary Banner */}
-      <section className="rounded-md border border-border bg-white p-6">
+      {/* Kop laporan (hanya saat cetak) */}
+      <div className="hidden border-b-2 border-slate-900 pb-3 print:block">
+        <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+          ESTIMA · Executive Snapshot · Dicetak {snapshot.generatedOn}
+        </p>
+        <h1 className="mt-1 text-xl font-semibold text-slate-900">
+          [{activeProject.code}] {activeProject.name}
+        </h1>
+        <p className="text-xs text-slate-600">
+          Klien: {activeProject.client}
+          {activeProject.location ? ` · ${activeProject.location}` : ""}
+          {activeProject.startDate ? ` · Periode ${activeProject.startDate} s.d. ${activeProject.endDate ?? "—"}` : ""}
+        </p>
+      </div>
+
+      {/* Executive Snapshot */}
+      <section className="rounded-md border border-border bg-white p-6 print:break-inside-avoid print:border-slate-300">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
           <div>
             <p className="font-mono text-xs font-semibold uppercase text-slate-500">
-              EXECUTIVE SNAPSHOT · {today}
+              EXECUTIVE SNAPSHOT · {snapshot.generatedOn}
             </p>
-            <h2 className="mt-1 text-lg font-semibold text-foreground">
+            <h2 className="mt-1 text-lg font-semibold text-foreground print:hidden">
               [{activeProject.code}] {activeProject.name}
             </h2>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground print:hidden">
               Klien: {activeProject.client} {activeProject.location ? `· ${activeProject.location}` : ""}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            {catAOpen > 0 || lowStock > 0 ? (
-              <span className="inline-flex items-center gap-1.5 rounded border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
-                <AlertTriangle className="size-3.5" />
-                {catAOpen} Cat A Blocker · {lowStock} Low Stock
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                <CheckCircle2 className="size-3.5" />
-                Operasi Terkendali
-              </span>
-            )}
-          </div>
+          {health.level === "attention" ? (
+            <span className="inline-flex items-center gap-1.5 rounded border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+              <AlertTriangle className="size-3.5" />
+              Perlu Perhatian: {health.reasons.join(" · ")}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <CheckCircle2 className="size-3.5" />
+              Operasi Terkendali
+            </span>
+          )}
         </div>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-4">
-            <p className="text-xs font-semibold uppercase text-slate-500">Schedule Progress</p>
-            <p className="mt-2 font-mono text-2xl font-semibold text-foreground">{weightedActual}%</p>
-            <p className="mt-1 font-mono text-xs text-muted-foreground">Baseline: {weightedPlan}%</p>
-          </div>
+        <div className="mt-5 grid gap-4 lg:grid-cols-3 print:grid-cols-3">
+          <SnapshotGroup title="Progress">
+            <SnapshotMetric
+              label="Approved Actual vs Planned"
+              value={snapshot.progress.approvedActualPercent === null ? "—" : `${snapshot.progress.approvedActualPercent}%`}
+              hint={
+                snapshot.progress.workItemCount === 0
+                  ? "Belum ada Work Item"
+                  : `Planned ${snapshot.progress.plannedPercent}% · variance ${snapshot.progress.variancePercent}%`
+              }
+            />
+            <SnapshotMetric
+              label="Pending Review"
+              value={snapshot.progress.pendingPercent === null ? "—" : `${snapshot.progress.pendingPercent}%`}
+              hint={`${snapshot.progress.workItemCount} Work Item · ${snapshot.progress.overrunItemCount} overrun`}
+            />
+            <SnapshotMetric
+              label="Master Schedule"
+              value={snapshot.progress.scheduleActualPercent === null ? "—" : `${snapshot.progress.scheduleActualPercent}%`}
+              hint={`Baseline ${snapshot.progress.scheduleBaselinePercent ?? "—"}% · ${greenScaffolds}/${scaffolds.length} scaffold Green · insulasi avg ${avgIns}%`}
+            />
+          </SnapshotGroup>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-4">
-            <p className="text-xs font-semibold uppercase text-slate-500">Scaffolding &amp; Insulation</p>
-            <p className="mt-2 font-mono text-2xl font-semibold text-foreground">
-              {greenScaffolds}/{scaffolds.length} <span className="text-sm font-normal text-slate-500">Green</span>
-            </p>
-            <p className="mt-1 font-mono text-xs text-muted-foreground">
-              {scaffoldVol} m³ · Insulasi avg {avgIns}%
-            </p>
-          </div>
+          <SnapshotGroup title="Kualitas">
+            <SnapshotMetric
+              label="RFI Pass Rate"
+              value={qaPass.rate === null ? "—" : `${qaPass.rate}%`}
+              hint={`${qaPass.passed}/${qaPass.evaluated} RFI passed · ${snapshot.quality.openNcr} NCR terbuka`}
+            />
+            <SnapshotMetric
+              label="Client Approval"
+              value={qaApproval.rate === null ? "—" : `${qaApproval.rate}%`}
+              hint="Dari inspeksi yang membutuhkan approval client"
+            />
+            <SnapshotMetric
+              label="Punch List Open"
+              value={String(openPunch)}
+              hint={`${catAOpen} Cat A · ${snapshot.quality.overduePunch} overdue`}
+              tone={catAOpen > 0 ? "danger" : undefined}
+            />
+          </SnapshotGroup>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-4">
-            <p className="text-xs font-semibold uppercase text-slate-500">Total Manhours</p>
-            <p className="mt-2 font-mono text-2xl font-semibold text-foreground">
-              {totalManhours.toLocaleString("id-ID")} hrs
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {manpower.length} personel · {dailyReports.length} daily reports
-            </p>
-          </div>
-
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-4">
-            <p className="text-xs font-semibold uppercase text-slate-500">Quality &amp; Handover</p>
-            <p className="mt-2 font-mono text-2xl font-semibold text-foreground">
-              {qaPass.rate === null ? "—" : `${qaPass.rate}%`}{" "}
-              <span className="text-sm font-normal text-slate-500">Pass rate</span>
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {qaPass.passed}/{qaPass.evaluated} RFI passed · client approved{" "}
-              {qaApproval.rate === null ? "—" : `${qaApproval.rate}%`}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {openPunch} open punch ({catAOpen} Cat A)
-            </p>
-          </div>
+          <SnapshotGroup title="Sumber Daya">
+            <SnapshotMetric
+              label="Manpower & Manhour"
+              value={`${snapshot.resources.manhours.toLocaleString("id-ID")} jam`}
+              hint={`${snapshot.resources.activeManpower} aktif dari ${snapshot.resources.totalManpower} personel`}
+            />
+            <SnapshotMetric
+              label="Total Biaya Sumber Daya"
+              value={formatIdr(snapshot.resources.totalCost)}
+              hint={`Manpower ${formatIdr(snapshot.resources.manpowerCost)} · Material ${formatIdr(snapshot.resources.materialCost)}`}
+              tone={snapshot.resources.totalCost === null ? "muted" : undefined}
+            />
+            <SnapshotMetric
+              label="Material"
+              value={`${lowStock} low stock`}
+              hint={`${materials.length} SKU · ${snapshot.resources.openMaterialRequests} permintaan terbuka`}
+              tone={lowStock > 0 ? "danger" : undefined}
+            />
+          </SnapshotGroup>
         </div>
       </section>
 
       <CostRecapSection recap={costRecap} settingsHref={projectSettingsHref} />
 
+      <p className="hidden text-[10px] text-slate-500 print:block">
+        Dokumen ini dihasilkan otomatis oleh ESTIMA dari data proyek per {snapshot.generatedOn}. Progress hanya menghitung
+        entri yang sudah disetujui (Approved Actual); rekap biaya bersifat estimasi operasional, bukan laporan akuntansi.
+      </p>
+
       {/* Export Center */}
-      <div>
+      <div className="print:hidden">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-600">
           Export Spreadsheet Register (CSV / Excel)
         </h2>

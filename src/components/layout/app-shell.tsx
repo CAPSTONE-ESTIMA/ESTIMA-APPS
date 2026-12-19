@@ -217,7 +217,7 @@ export function AppShell({
   }
 
   return (
-    <div className="flex min-h-screen bg-[#f5f7fa]">
+    <div className="flex min-h-screen bg-[#f5f7fa] print:bg-white">
       {/* Desktop Persistent Sidebar */}
       <aside
         aria-label="Sidebar navigasi utama"
