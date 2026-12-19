@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  HardHat,
   LayoutDashboard,
   FolderKanban,
   Network,
@@ -217,7 +217,7 @@ export function AppShell({
   }
 
   return (
-    <div className="flex min-h-screen bg-[#f5f7fa]">
+    <div className="flex min-h-screen bg-[#f5f7fa] print:bg-white">
       {/* Desktop Persistent Sidebar */}
       <aside
         aria-label="Sidebar navigasi utama"
@@ -229,27 +229,35 @@ export function AppShell({
         {/* Brand Header */}
         <div
           className={cn(
-            "flex h-16 shrink-0 items-center border-b border-[#1e293b] px-4",
-            collapsed ? "justify-center" : "justify-between"
+            "flex h-16 shrink-0 items-center border-b border-border bg-white",
+            collapsed ? "justify-center px-2" : "px-5"
           )}
         >
           <Link
             href="/dashboard"
-            className="flex items-center gap-2.5 text-white focus-visible:rounded"
+            className="flex items-center focus-visible:rounded"
             title="ESTIMA Project Management"
           >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[#173e66] text-blue-200 ring-1 ring-white/10">
-              <HardHat className="size-5" />
-            </span>
-            {!collapsed && (
-              <span className="min-w-0">
-                <strong className="block text-base font-bold leading-none tracking-[0.16em]">
-                  ESTIMA
-                </strong>
-                <span className="mt-1 block font-mono text-[9px] tracking-[0.14em] text-slate-400">
-                  PROJECT CONTROL
-                </span>
+            {collapsed ? (
+              <span className="block w-9 overflow-hidden">
+                <Image
+                  src="/figma/login/48198.png"
+                  width={197}
+                  height={55}
+                  alt="ESTIMA"
+                  priority
+                  className="h-9 w-auto max-w-none"
+                />
               </span>
+            ) : (
+              <Image
+                src="/figma/login/48198.png"
+                width={197}
+                height={55}
+                alt="ESTIMA — One Stop Insulation Services"
+                priority
+                className="h-10 w-auto"
+              />
             )}
           </Link>
         </div>
@@ -294,29 +302,25 @@ export function AppShell({
             onClick={() => setMobileOpen(false)}
           />
           <aside className="relative z-10 flex h-full w-[272px] max-w-[85vw] flex-col bg-[#0b192c] text-slate-300 shadow-2xl">
-            <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#1e293b] px-4">
+            <div className="flex h-16 shrink-0 items-center justify-between border-b border-border bg-white px-4">
               <Link
                 href="/dashboard"
                 onClick={() => setMobileOpen(false)}
                 className="flex items-center gap-2.5 text-white"
               >
-                <span className="flex size-8 items-center justify-center rounded-md bg-[#173e66] text-blue-200">
-                  <HardHat className="size-4" />
-                </span>
-                <span>
-                  <strong className="block text-sm font-bold leading-none tracking-[0.16em]">
-                    ESTIMA
-                  </strong>
-                  <span className="mt-1 block font-mono text-[9px] tracking-[0.12em] text-slate-400">
-                    PROJECT CONTROL
-                  </span>
-                </span>
+                <Image
+                  src="/figma/login/48198.png"
+                  width={197}
+                  height={55}
+                  alt="ESTIMA — One Stop Insulation Services"
+                  className="h-9 w-auto"
+                />
               </Link>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label="Tutup navigasi"
-                className="rounded-md p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
               >
                 <X className="size-5" />
               </button>

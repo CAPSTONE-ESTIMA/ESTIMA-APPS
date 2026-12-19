@@ -3,12 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import {
+  cancelMaterialRequest,
   createMaterial,
   deleteMaterial,
+  postMaterialMovement,
+  requestMaterial,
   updateMaterial,
   updateMaterialLifecycle,
 } from "@/server/services/material.service";
-import type { MaterialInput, MaterialLifecycle } from "./schema";
+import type { MaterialInput, MaterialLifecycle, MaterialMovementInput, MaterialRequestInput } from "./schema";
 
 export type MaterialActionResult<T = undefined> =
   | { ok: true; data?: T }
@@ -19,6 +22,9 @@ function formatError(err: unknown): string {
   const pgError = err as { code?: string; cause?: { code?: string } };
   if ((pgError?.code ?? pgError?.cause?.code) === "23505") {
     return "Material code sudah terdaftar pada proyek ini.";
+  }
+  if ((pgError?.code ?? pgError?.cause?.code) === "23514") {
+    return "Transaksi ditolak: saldo stok tidak boleh negatif.";
   }
   if (err instanceof Error) {
     if (err.message === "Unauthenticated") return "Sesi berakhir. Silakan login kembali.";
@@ -80,6 +86,48 @@ export async function deleteMaterialAction(
     await deleteMaterial(projectId, materialId);
     revalidatePath("/materials");
     revalidatePath("/dashboard");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function requestMaterialAction(
+  projectId: string,
+  input: MaterialRequestInput
+): Promise<MaterialActionResult<{ id: string }>> {
+  try {
+    const created = await requestMaterial(projectId, input);
+    revalidatePath("/materials");
+    return { ok: true, data: { id: created.id } };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function cancelMaterialRequestAction(
+  projectId: string,
+  transactionId: string,
+  reason: string
+): Promise<MaterialActionResult> {
+  try {
+    await cancelMaterialRequest(projectId, transactionId, reason);
+    revalidatePath("/materials");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function postMaterialMovementAction(
+  projectId: string,
+  input: MaterialMovementInput
+): Promise<MaterialActionResult> {
+  try {
+    await postMaterialMovement(projectId, input);
+    revalidatePath("/materials");
+    revalidatePath("/dashboard");
+    revalidatePath("/reports");
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatError(err) };

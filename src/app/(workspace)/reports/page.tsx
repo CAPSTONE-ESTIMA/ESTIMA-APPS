@@ -6,9 +6,12 @@ import { listProjectInsulationWorks } from "@/server/services/insulation.service
 import { listProjectPlanningActivities } from "@/server/services/planning.service";
 import { listProjectDailyReports } from "@/server/services/daily-report.service";
 import { listProjectManpower } from "@/server/services/manpower.service";
-import { listProjectMaterials } from "@/server/services/material.service";
+import { listProjectMaterialTransactions, listProjectMaterials } from "@/server/services/material.service";
+import { listProjectWorkItems } from "@/server/services/wbs.service";
+import { getProjectProgressRule, listProjectProgressEntries } from "@/server/services/progress.service";
 import { listProjectQaInspections } from "@/server/services/quality.service";
 import { listProjectPunchItems } from "@/server/services/punchlist.service";
+import { getProjectCostBasis } from "@/server/services/cost-recap.service";
 import { ReportsView } from "@/features/reports/reports-view";
 import { canExportInsulationReport } from "@/server/services/insulation-report.service";
 
@@ -31,6 +34,11 @@ export default async function ReportsPage() {
     materials,
     qaInspections,
     punchItems,
+    costBasis,
+    workItems,
+    progressEntries,
+    progressRule,
+    materialTransactions,
   ] = activeProject
     ? await Promise.all([
         listProjectScaffolds(activeProject.id),
@@ -41,8 +49,13 @@ export default async function ReportsPage() {
         listProjectMaterials(activeProject.id),
         listProjectQaInspections(activeProject.id),
         listProjectPunchItems(activeProject.id),
+        getProjectCostBasis(activeProject.id),
+        listProjectWorkItems(activeProject.id),
+        listProjectProgressEntries(activeProject.id),
+        getProjectProgressRule(activeProject.id),
+        listProjectMaterialTransactions(activeProject.id),
       ])
-    : [[], [], [], [], [], [], [], []];
+    : [[], [], [], [], [], [], [], [], { manpowerHourlyRate: null, materialDefaultUnitRate: null }, [], [], null, []];
 
   return (
     <ReportsView
@@ -55,6 +68,11 @@ export default async function ReportsPage() {
       materials={materials}
       qaInspections={qaInspections}
       punchItems={punchItems}
+      costBasis={costBasis}
+      workItems={workItems}
+      progressEntries={progressEntries}
+      weightBasis={progressRule?.weightBasis ?? "weight_factor"}
+      materialTransactions={materialTransactions}
       canExportInsulationXlsx={canExportInsulationReport(
         activeProject?.role,
         (session.user as { systemRole?: string }).systemRole

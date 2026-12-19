@@ -45,3 +45,32 @@ select,
 textarea {
   outline-offset: 2px;
 }
+
+/* Layout cetak Executive Snapshot / laporan (SCRUM-70): A4, tanpa app shell, warna badge tetap. */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  #main-content {
+    max-width: none;
+    padding: 0 !important;
+  }
+
+  table {
+    page-break-inside: auto;
+  }
+
+  tr,
+  thead {
+    break-inside: avoid;
+  }
+}

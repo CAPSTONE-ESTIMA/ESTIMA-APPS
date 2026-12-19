@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
-import { listProjectMaterials } from "@/server/services/material.service";
+import { listProjectMaterialTransactions, listProjectMaterials } from "@/server/services/material.service";
+import { listWorkItemOptions } from "@/server/services/wbs.service";
 import { MaterialsView } from "@/features/materials/materials-view";
 
 export const metadata: Metadata = {
@@ -9,12 +10,26 @@ export const metadata: Metadata = {
 };
 
 export default async function MaterialsPage() {
-  await requirePageSession();
+  const session = await requirePageSession();
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
-  const items = activeProject ? await listProjectMaterials(activeProject.id) : [];
+  const [items, transactions, workItems] = activeProject
+    ? await Promise.all([
+        listProjectMaterials(activeProject.id),
+        listProjectMaterialTransactions(activeProject.id),
+        listWorkItemOptions(activeProject.id),
+      ])
+    : [[], [], []];
 
-  return <MaterialsView activeProject={activeProject} items={items} />;
+  return (
+    <MaterialsView
+      activeProject={activeProject}
+      items={items}
+      transactions={transactions}
+      workItems={workItems}
+      currentUserId={session.user.id}
+    />
+  );
 }
