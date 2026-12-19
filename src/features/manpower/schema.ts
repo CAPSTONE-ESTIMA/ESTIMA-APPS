@@ -115,3 +115,59 @@ export function getCertificationExpiryInfo(
   }
   return { state: "valid", daysRemaining };
 }
+
+/**
+ * Daily Timesheet schema (SCRUM-65):
+ * Regular & overtime hours per personnel per date; non-negative and total <= 24 hrs/day.
+ */
+export const manpowerTimesheetInputSchema = z
+  .object({
+    manpowerId: z.string().trim().min(1, "Pilih personel terlebih dahulu."),
+    workDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal tidak valid (YYYY-MM-DD)."),
+    regularHours: z.coerce
+      .number()
+      .finite("Jam regular harus berupa angka.")
+      .min(0, "Jam regular tidak boleh negatif.")
+      .max(24, "Jam regular maksimal 24 jam/hari."),
+    overtimeHours: z.coerce
+      .number()
+      .finite("Jam overtime harus berupa angka.")
+      .min(0, "Jam overtime tidak boleh negatif.")
+      .max(24, "Jam overtime maksimal 24 jam/hari."),
+    notes: z
+      .string()
+      .trim()
+      .max(300, "Catatan maksimal 300 karakter.")
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+  })
+  .refine((data) => data.regularHours + data.overtimeHours > 0, {
+    message: "Total jam kerja (Regular + Overtime) harus lebih dari 0 jam.",
+    path: ["regularHours"],
+  })
+  .refine((data) => data.regularHours + data.overtimeHours <= 24, {
+    message: "Total jam kerja (Regular + Overtime) tidak boleh melebihi 24 jam/hari.",
+    path: ["overtimeHours"],
+  });
+
+export type ManpowerTimesheetInput = z.input<typeof manpowerTimesheetInputSchema>;
+export type ParsedManpowerTimesheetInput = z.output<typeof manpowerTimesheetInputSchema>;
+
+export interface ManpowerTimesheetItem {
+  id: string;
+  projectId: string;
+  manpowerId: string;
+  employeeCode: string;
+  fullName: string;
+  crew: string;
+  trade: ManpowerTrade;
+  workDate: string;
+  regularHours: number;
+  overtimeHours: number;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

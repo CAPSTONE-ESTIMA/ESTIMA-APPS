@@ -3,15 +3,21 @@ import { requireProjectAccess } from "@/server/auth/authorization";
 import {
   createManpowerRecord,
   deleteManpowerRecord,
+  deleteManpowerTimesheetRecord,
   listManpowerByProject,
+  listManpowerTimesheetsByProject,
   updateManpowerRecord,
   updateManpowerStatusRecord,
+  upsertManpowerTimesheetRecord,
 } from "@/server/repositories/manpower.repository";
 import {
   manpowerInputSchema,
+  manpowerTimesheetInputSchema,
   type ManpowerInput,
   type ManpowerItem,
   type ManpowerStatus,
+  type ManpowerTimesheetInput,
+  type ManpowerTimesheetItem,
 } from "@/features/manpower/schema";
 
 const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor"] as const;
@@ -19,6 +25,18 @@ const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor"] as c
 export async function listProjectManpower(projectId: string): Promise<ManpowerItem[]> {
   await requireProjectAccess(projectId);
   const rows = await listManpowerByProject(projectId);
+  return rows.map((row) => ({
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }));
+}
+
+export async function listProjectManpowerTimesheets(
+  projectId: string
+): Promise<ManpowerTimesheetItem[]> {
+  await requireProjectAccess(projectId);
+  const rows = await listManpowerTimesheetsByProject(projectId);
   return rows.map((row) => ({
     ...row,
     createdAt: row.createdAt.toISOString(),
@@ -50,4 +68,15 @@ export async function updateManpowerStatus(
 export async function deleteManpower(projectId: string, recordId: string) {
   const { session } = await requireProjectAccess(projectId, ["manager"]);
   return deleteManpowerRecord(projectId, recordId, session.user.id);
+}
+
+export async function saveManpowerTimesheet(projectId: string, rawInput: ManpowerTimesheetInput) {
+  const { session } = await requireProjectAccess(projectId, [...WRITE_ROLES]);
+  const parsed = manpowerTimesheetInputSchema.parse(rawInput);
+  return upsertManpowerTimesheetRecord(projectId, session.user.id, parsed);
+}
+
+export async function deleteManpowerTimesheet(projectId: string, timesheetId: string) {
+  const { session } = await requireProjectAccess(projectId, [...WRITE_ROLES]);
+  return deleteManpowerTimesheetRecord(projectId, timesheetId, session.user.id);
 }

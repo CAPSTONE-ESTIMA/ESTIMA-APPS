@@ -26,14 +26,17 @@ import {
   manpowerStatusValues,
   type ManpowerItem,
   type ManpowerStatus,
+  type ManpowerTimesheetItem,
   type ManpowerTrade,
 } from "./schema";
 import { deleteManpowerAction, updateManpowerStatusAction } from "./actions";
 import { ManpowerFormModal } from "./manpower-form-modal";
+import { ManpowerTimesheetPanel } from "./manpower-timesheet-panel";
 
 interface ManpowerViewProps {
   activeProject: ProjectSummary | null;
   records: ManpowerItem[];
+  timesheets: ManpowerTimesheetItem[];
 }
 
 const TRADE_FILTERS: { value: "all" | ManpowerTrade; label: string }[] = [
@@ -47,8 +50,9 @@ const TRADE_FILTERS: { value: "all" | ManpowerTrade; label: string }[] = [
   { value: "supervision", label: "Supervision" },
 ];
 
-export function ManpowerView({ activeProject, records }: ManpowerViewProps) {
+export function ManpowerView({ activeProject, records, timesheets }: ManpowerViewProps) {
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState<"register" | "timesheets">("register");
   const [search, setSearch] = useState("");
   const [tradeFilter, setTradeFilter] = useState<"all" | ManpowerTrade>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | ManpowerStatus>("all");
@@ -285,7 +289,47 @@ export function ManpowerView({ activeProject, records }: ManpowerViewProps) {
         </div>
       )}
 
-      {/* Filters */}
+      {/* Sub-Tabs: Register Personel vs Timesheet & Rekap Manhour */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("register")}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-semibold transition-colors",
+            activeTab === "register"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-white text-slate-600 hover:bg-slate-50"
+          )}
+        >
+          <Users className="size-3.5" />
+          Register Personel ({records.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("timesheets")}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-semibold transition-colors",
+            activeTab === "timesheets"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-white text-slate-600 hover:bg-slate-50"
+          )}
+        >
+          <Clock className="size-3.5" />
+          Timesheet &amp; Rekap Manhour ({timesheets.length})
+        </button>
+      </div>
+
+      {activeTab === "timesheets" ? (
+        <ManpowerTimesheetPanel
+          activeProject={activeProject}
+          records={records}
+          timesheets={timesheets}
+          canWrite={canWrite}
+          onFeedback={setFeedback}
+        />
+      ) : (
+        <>
+          {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-white p-4">
         <div className="flex flex-wrap items-center gap-2.5 flex-1">
           <div className="relative min-w-[220px] flex-1 max-w-sm">
@@ -559,6 +603,8 @@ export function ManpowerView({ activeProject, records }: ManpowerViewProps) {
             </table>
           </div>
         </div>
+      )}
+        </>
       )}
 
       {modalOpen && (
