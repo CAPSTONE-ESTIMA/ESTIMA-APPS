@@ -3,7 +3,13 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { materials, materialTransactions, user, workItems } from "@/server/db/schema";
 import { writeAuditEvent } from "@/server/services/audit.service";
-import type { MaterialInput, MaterialLifecycle, MaterialRequestInput } from "@/features/materials/schema";
+import type {
+  MaterialInput,
+  MaterialLifecycle,
+  MaterialMovementInput,
+  MaterialRequestInput,
+} from "@/features/materials/schema";
+import { applyMovement, validateMovement } from "@/lib/material-rules";
 
 export async function listMaterialsByProject(projectId: string) {
   return getDb()
@@ -313,5 +319,106 @@ export async function cancelMaterialRequestRecord(
     });
 
     return updated;
+  });
+}
+
+/**
+ * Warehouse mencatat Issue / Return (SCRUM-68).
+ * Lock baris material (FOR UPDATE) → validasi saldo → update saldo → insert transaksi →
+ * (opsional) tandai request terpenuhi → audit log; semuanya dalam 1 DB transaction.
+ */
+export async function postMaterialMovementRecord(
+  projectId: string,
+  actorId: string,
+  input: MaterialMovementInput
+) {
+  return getDb().transaction(async (tx) => {
+    const [material] = await tx
+      .select()
+      .from(materials)
+      .where(and(eq(materials.id, input.materialId), eq(materials.projectId, projectId)))
+      .limit(1)
+      .for("update");
+    if (!material) throw new Error("Material tidak ditemukan pada proyek ini.");
+
+    const guard = validateMovement(material, input.type, input.qty, material.unit);
+    if (!guard.ok) throw new Error(guard.reason);
+
+    let request: typeof materialTransactions.$inferSelect | undefined;
+    if (input.requestId) {
+      if (input.type !== "issue") throw new Error("Hanya Issue yang dapat memenuhi permintaan material.");
+      [request] = await tx
+        .select()
+        .from(materialTransactions)
+        .where(
+          and(eq(materialTransactions.id, input.requestId), eq(materialTransactions.projectId, projectId))
+        )
+        .limit(1)
+        .for("update");
+      if (!request || request.type !== "request") throw new Error("Permintaan material tidak ditemukan.");
+      if (request.status !== "pending") throw new Error("Permintaan ini sudah ditindaklanjuti.");
+      if (request.materialId !== material.id) throw new Error("Material Issue berbeda dengan material yang diminta.");
+    }
+
+    const workItemId = request?.workItemId ?? (input.workItemId || null);
+    if (workItemId && !request) {
+      const [workItem] = await tx
+        .select({ id: workItems.id })
+        .from(workItems)
+        .where(and(eq(workItems.id, workItemId), eq(workItems.projectId, projectId)))
+        .limit(1);
+      if (!workItem) throw new Error("Work Item tidak ditemukan pada proyek ini.");
+    }
+
+    const next = applyMovement(material, input.type, input.qty);
+    const [updatedMaterial] = await tx
+      .update(materials)
+      .set({ stockAvailable: next.stockAvailable, stockIssued: next.stockIssued, updatedAt: new Date() })
+      .where(eq(materials.id, material.id))
+      .returning();
+
+    const [created] = await tx
+      .insert(materialTransactions)
+      .values({
+        projectId,
+        materialId: material.id,
+        workItemId,
+        type: input.type,
+        qty: input.qty,
+        status: "posted",
+        requestId: request?.id ?? null,
+        notes: input.notes?.trim() || null,
+        createdBy: actorId,
+      })
+      .returning();
+
+    if (request) {
+      await tx
+        .update(materialTransactions)
+        .set({ status: "fulfilled", updatedAt: new Date() })
+        .where(eq(materialTransactions.id, request.id));
+    }
+
+    await writeAuditEvent(tx, {
+      projectId,
+      actorId,
+      action: input.type === "issue" ? "material.issued" : "material.returned",
+      entityType: "material",
+      entityId: material.id,
+      before: material,
+      after: updatedMaterial,
+      metadata: {
+        transactionId: created.id,
+        materialCode: material.materialCode,
+        qty: input.qty,
+        unit: material.unit,
+        requestId: request?.id ?? null,
+        workItemId,
+        stockAvailable: { before: material.stockAvailable, after: updatedMaterial.stockAvailable },
+        stockIssued: { before: material.stockIssued, after: updatedMaterial.stockIssued },
+      },
+    });
+
+    return { transaction: created, material: updatedMaterial };
   });
 }

@@ -4,37 +4,61 @@ import { useEffect, useMemo, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { WorkItemOption } from "@/features/wbs/schema";
-import type { MaterialItem } from "./schema";
-import { requestMaterialAction } from "./actions";
+import { validateMovement } from "@/lib/material-rules";
+import type { MaterialItem, MaterialTransactionItem } from "./schema";
+import { postMaterialMovementAction, requestMaterialAction } from "./actions";
+
+export type MaterialTransactionMode = "request" | "issue" | "return";
 
 interface MaterialTransactionModalProps {
   projectId: string;
+  mode: MaterialTransactionMode;
   materials: MaterialItem[];
   workItems: WorkItemOption[];
+  /** Issue untuk memenuhi permintaan Supervisor (SCRUM-68). */
+  fromRequest?: MaterialTransactionItem | null;
   onClose: () => void;
   onSuccess: (message: string) => void;
 }
+
+const MODE_META: Record<MaterialTransactionMode, { title: string; submit: string; qtyLabel: string }> = {
+  request: { title: "Ajukan Permintaan Material", submit: "Ajukan Permintaan", qtyLabel: "Qty diminta" },
+  issue: { title: "Issue Material ke Lapangan", submit: "Catat Issue", qtyLabel: "Qty issue" },
+  return: { title: "Return Material ke Gudang", submit: "Catat Return", qtyLabel: "Qty return" },
+};
 
 const inputClass =
   "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none";
 const labelClass = "mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-700";
 
-/** Form pengajuan permintaan material oleh Supervisor (SCRUM-67). */
+/**
+ * Form transaksi gudang:
+ * - request (Supervisor, SCRUM-67): tertaut Work Item, tidak mengubah saldo.
+ * - issue / return (Warehouse, SCRUM-68): divalidasi terhadap saldo.
+ */
 export function MaterialTransactionModal({
   projectId,
+  mode,
   materials,
   workItems,
+  fromRequest = null,
   onClose,
   onSuccess,
 }: MaterialTransactionModalProps) {
-  const [materialId, setMaterialId] = useState("");
-  const [workItemId, setWorkItemId] = useState("");
-  const [qty, setQty] = useState("");
+  const meta = MODE_META[mode];
+  const [materialId, setMaterialId] = useState(fromRequest?.materialId ?? "");
+  const [workItemId, setWorkItemId] = useState(fromRequest?.workItemId ?? "");
+  const [qty, setQty] = useState(fromRequest ? String(fromRequest.qty) : "");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const selectedMaterial = useMemo(() => materials.find((m) => m.id === materialId) ?? null, [materials, materialId]);
+  const qtyNumber = Number(qty);
+  const balanceGuard =
+    mode !== "request" && selectedMaterial && qty !== "" && Number.isFinite(qtyNumber) && qtyNumber > 0
+      ? validateMovement(selectedMaterial, mode, qtyNumber, selectedMaterial.unit)
+      : null;
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -46,21 +70,36 @@ export function MaterialTransactionModal({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const qtyNumber = Number(qty);
-    if (!materialId) return setError("Pilih material yang diminta.");
-    if (!workItemId) return setError("Pilih Work Item terkait.");
+    if (!materialId) return setError("Pilih material.");
+    if (mode === "request" && !workItemId) return setError("Pilih Work Item terkait.");
     if (!Number.isFinite(qtyNumber) || qtyNumber <= 0) return setError("Qty harus lebih dari 0.");
+    if (balanceGuard && !balanceGuard.ok) return setError(balanceGuard.reason);
 
     setBusy(true);
     setError(null);
-    const res = await requestMaterialAction(projectId, { materialId, workItemId, qty: qtyNumber, notes });
+    const res =
+      mode === "request"
+        ? await requestMaterialAction(projectId, { materialId, workItemId, qty: qtyNumber, notes })
+        : await postMaterialMovementAction(projectId, {
+            type: mode,
+            materialId,
+            qty: qtyNumber,
+            workItemId,
+            requestId: fromRequest?.id ?? "",
+            notes,
+          });
     setBusy(false);
     if (!res.ok) {
       setError(res.error);
       return;
     }
+    const label = `${qtyNumber.toLocaleString("id-ID")} ${selectedMaterial?.unit ?? ""} ${selectedMaterial?.materialCode ?? ""}`;
     onSuccess(
-      `Permintaan ${qtyNumber.toLocaleString("id-ID")} ${selectedMaterial?.unit ?? ""} ${selectedMaterial?.materialCode ?? ""} diajukan ke Warehouse.`
+      mode === "request"
+        ? `Permintaan ${label} diajukan ke Warehouse.`
+        : mode === "issue"
+          ? `Issue ${label} tercatat${fromRequest ? " dan permintaan ditandai terpenuhi" : ""}.`
+          : `Return ${label} tercatat ke gudang.`
     );
     onClose();
   }
@@ -82,7 +121,7 @@ export function MaterialTransactionModal({
               Permintaan &amp; Mutasi Gudang
             </p>
             <h2 id="material-tx-title" className="text-base font-semibold text-foreground">
-              Ajukan Permintaan Material
+              {meta.title}
             </h2>
           </div>
           <button
@@ -101,7 +140,13 @@ export function MaterialTransactionModal({
             <label htmlFor="tx-material" className={labelClass}>
               Material
             </label>
-            <select id="tx-material" value={materialId} onChange={(e) => setMaterialId(e.target.value)} className={inputClass}>
+            <select
+              id="tx-material"
+              value={materialId}
+              disabled={Boolean(fromRequest)}
+              onChange={(e) => setMaterialId(e.target.value)}
+              className={inputClass}
+            >
               <option value="">— Pilih material —</option>
               {materials.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -111,17 +156,24 @@ export function MaterialTransactionModal({
             </select>
             {selectedMaterial && (
               <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-                Saldo tersedia saat ini: {selectedMaterial.stockAvailable.toLocaleString("id-ID")} {selectedMaterial.unit}
+                Saldo tersedia: {selectedMaterial.stockAvailable.toLocaleString("id-ID")} {selectedMaterial.unit} · Issued aktif:{" "}
+                {selectedMaterial.stockIssued.toLocaleString("id-ID")} {selectedMaterial.unit}
               </p>
             )}
           </div>
 
           <div>
             <label htmlFor="tx-work-item" className={labelClass}>
-              Work Item terkait
+              Work Item terkait{mode === "request" ? "" : " (opsional)"}
             </label>
-            <select id="tx-work-item" value={workItemId} onChange={(e) => setWorkItemId(e.target.value)} className={inputClass}>
-              <option value="">— Pilih Work Item —</option>
+            <select
+              id="tx-work-item"
+              value={workItemId}
+              disabled={Boolean(fromRequest)}
+              onChange={(e) => setWorkItemId(e.target.value)}
+              className={inputClass}
+            >
+              <option value="">{mode === "request" ? "— Pilih Work Item —" : "— Tidak ditautkan —"}</option>
               {workItems.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.itemCode} — {w.description} ({w.discipline})
@@ -137,7 +189,7 @@ export function MaterialTransactionModal({
 
           <div>
             <label htmlFor="tx-qty" className={labelClass}>
-              Qty diminta {selectedMaterial ? `(${selectedMaterial.unit})` : ""}
+              {meta.qtyLabel} {selectedMaterial ? `(${selectedMaterial.unit})` : ""}
             </label>
             <input
               id="tx-qty"
@@ -149,6 +201,15 @@ export function MaterialTransactionModal({
               onChange={(e) => setQty(e.target.value)}
               className={inputClass}
             />
+            {balanceGuard && !balanceGuard.ok && (
+              <p className="mt-1 text-[11px] font-medium text-red-600">{balanceGuard.reason}</p>
+            )}
+            {fromRequest && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Memenuhi permintaan {fromRequest.createdByName ?? "Supervisor"}: {fromRequest.qty.toLocaleString("id-ID")}{" "}
+                {fromRequest.unit}.
+              </p>
+            )}
           </div>
 
           <div>
@@ -167,7 +228,11 @@ export function MaterialTransactionModal({
           </div>
 
           <p className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-            Permintaan hanya dicatat dan diteruskan ke Warehouse — saldo stok tidak berubah sampai Warehouse melakukan Issue.
+            {mode === "request"
+              ? "Permintaan hanya dicatat dan diteruskan ke Warehouse — saldo stok tidak berubah sampai Warehouse melakukan Issue."
+              : mode === "issue"
+                ? "Issue mengurangi saldo tersedia dan menambah qty issued. Ditolak jika melebihi saldo tersedia."
+                : "Return menambah saldo tersedia dan mengurangi qty issued. Ditolak jika melebihi qty issued aktif."}
           </p>
 
           {error && (
@@ -181,9 +246,9 @@ export function MaterialTransactionModal({
           <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={busy}>
             Batal
           </Button>
-          <Button type="submit" size="sm" disabled={busy}>
+          <Button type="submit" size="sm" disabled={busy || Boolean(balanceGuard && !balanceGuard.ok)}>
             {busy && <Loader2 className="size-3.5 animate-spin" />}
-            Ajukan Permintaan
+            {meta.submit}
           </Button>
         </div>
       </form>

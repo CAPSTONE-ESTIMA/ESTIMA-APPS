@@ -127,6 +127,13 @@
       "when": 1797070000000,
       "tag": "0018_material_transactions",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797080000000,
+      "tag": "0019_material_stock_non_negative",
+      "breakpoints": true
     }
   ]
 }

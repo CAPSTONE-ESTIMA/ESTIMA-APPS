@@ -8,19 +8,27 @@ import {
   findMaterialTransaction,
   listMaterialTransactionsByProject,
   listMaterialsByProject,
+  postMaterialMovementRecord,
   updateMaterialLifecycleRecord,
   updateMaterialRecord,
 } from "@/server/repositories/material.repository";
 import {
   materialInputSchema,
+  materialMovementInputSchema,
   materialRequestInputSchema,
   type MaterialInput,
   type MaterialItem,
   type MaterialLifecycle,
+  type MaterialMovementInput,
   type MaterialRequestInput,
   type MaterialTransactionItem,
 } from "@/features/materials/schema";
-import { MATERIAL_REQUEST_ROLES, canRequestMaterial } from "@/lib/material-rules";
+import {
+  MATERIAL_REQUEST_ROLES,
+  MATERIAL_WAREHOUSE_ROLES,
+  canPostMaterialMovement,
+  canRequestMaterial,
+} from "@/lib/material-rules";
 
 const WRITE_ROLES = ["manager", "planner", "supervisor"] as const;
 
@@ -89,4 +97,12 @@ export async function cancelMaterialRequest(projectId: string, transactionId: st
     throw new Error("Hanya pengaju, Warehouse, atau Project Manager yang dapat membatalkan permintaan.");
   }
   return cancelMaterialRequestRecord(projectId, transactionId, session.user.id, reason);
+}
+
+export async function postMaterialMovement(projectId: string, rawInput: MaterialMovementInput) {
+  const { session, membership } = await requireProjectAccess(projectId, [...MATERIAL_WAREHOUSE_ROLES]);
+  const guard = canPostMaterialMovement(membership.role);
+  if (!guard.ok) throw new Error(guard.reason);
+  const parsed = materialMovementInputSchema.parse(rawInput);
+  return postMaterialMovementRecord(projectId, session.user.id, parsed);
 }

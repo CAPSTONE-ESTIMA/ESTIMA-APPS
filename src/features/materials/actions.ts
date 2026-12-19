@@ -6,11 +6,12 @@ import {
   cancelMaterialRequest,
   createMaterial,
   deleteMaterial,
+  postMaterialMovement,
   requestMaterial,
   updateMaterial,
   updateMaterialLifecycle,
 } from "@/server/services/material.service";
-import type { MaterialInput, MaterialLifecycle, MaterialRequestInput } from "./schema";
+import type { MaterialInput, MaterialLifecycle, MaterialMovementInput, MaterialRequestInput } from "./schema";
 
 export type MaterialActionResult<T = undefined> =
   | { ok: true; data?: T }
@@ -21,6 +22,9 @@ function formatError(err: unknown): string {
   const pgError = err as { code?: string; cause?: { code?: string } };
   if ((pgError?.code ?? pgError?.cause?.code) === "23505") {
     return "Material code sudah terdaftar pada proyek ini.";
+  }
+  if ((pgError?.code ?? pgError?.cause?.code) === "23514") {
+    return "Transaksi ditolak: saldo stok tidak boleh negatif.";
   }
   if (err instanceof Error) {
     if (err.message === "Unauthenticated") return "Sesi berakhir. Silakan login kembali.";
@@ -109,6 +113,21 @@ export async function cancelMaterialRequestAction(
   try {
     await cancelMaterialRequest(projectId, transactionId, reason);
     revalidatePath("/materials");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function postMaterialMovementAction(
+  projectId: string,
+  input: MaterialMovementInput
+): Promise<MaterialActionResult> {
+  try {
+    await postMaterialMovement(projectId, input);
+    revalidatePath("/materials");
+    revalidatePath("/dashboard");
+    revalidatePath("/reports");
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatError(err) };

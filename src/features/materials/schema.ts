@@ -140,3 +140,15 @@ export interface MaterialTransactionItem {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Warehouse mencatat Issue / Return material (SCRUM-68). */
+export const materialMovementInputSchema = z.object({
+  type: z.enum(["issue", "return"]),
+  materialId: z.string().trim().min(1, "Pilih material."),
+  qty: txQtySchema,
+  workItemId: z.string().trim().optional().or(z.literal("")),
+  /** Issue yang memenuhi permintaan Supervisor. */
+  requestId: z.string().trim().optional().or(z.literal("")),
+  notes: z.string().trim().max(500, "Catatan maksimal 500 karakter.").optional().or(z.literal("")),
+});
+export type MaterialMovementInput = z.infer<typeof materialMovementInputSchema>;

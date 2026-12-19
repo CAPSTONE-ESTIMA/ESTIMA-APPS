@@ -2,12 +2,12 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft, ClipboardList, Plus, XCircle } from "lucide-react";
+import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, ClipboardList, PackageCheck, Plus, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ProjectRole } from "@/features/administration/schema";
 import type { WorkItemOption } from "@/features/wbs/schema";
-import { canRequestMaterial, isOpenRequest } from "@/lib/material-rules";
+import { canPostMaterialMovement, canRequestMaterial, isOpenRequest } from "@/lib/material-rules";
 import {
   MATERIAL_TX_STATUS_META,
   MATERIAL_TX_TYPE_META,
@@ -15,7 +15,7 @@ import {
   type MaterialTransactionItem,
 } from "./schema";
 import { cancelMaterialRequestAction } from "./actions";
-import { MaterialTransactionModal } from "./material-transaction-modal";
+import { MaterialTransactionModal, type MaterialTransactionMode } from "./material-transaction-modal";
 
 interface MaterialTransactionsPanelProps {
   projectId: string;
@@ -60,10 +60,13 @@ export function MaterialTransactionsPanel({
 }: MaterialTransactionsPanelProps) {
   const router = useRouter();
   const [filter, setFilter] = useState<TxFilter>("open_requests");
-  const [modalOpen, setModalOpen] = useState(false);
+  const [modal, setModal] = useState<{ mode: MaterialTransactionMode; fromRequest?: MaterialTransactionItem } | null>(
+    null
+  );
   const [isPending, startTransition] = useTransition();
 
   const canRequest = canRequestMaterial(role).ok;
+  const canMove = canPostMaterialMovement(role).ok;
   const openRequests = transactions.filter(isOpenRequest).length;
 
   const filtered = useMemo(() => {
@@ -108,10 +111,22 @@ export function MaterialTransactionsPanel({
         </div>
         <div className="flex flex-wrap gap-2">
           {canRequest && (
-            <Button size="sm" onClick={() => setModalOpen(true)} disabled={materials.length === 0}>
+            <Button size="sm" onClick={() => setModal({ mode: "request" })} disabled={materials.length === 0}>
               <Plus className="size-3.5" />
               Ajukan Permintaan
             </Button>
+          )}
+          {canMove && (
+            <>
+              <Button size="sm" variant="outline" onClick={() => setModal({ mode: "issue" })} disabled={materials.length === 0}>
+                <ArrowUpFromLine className="size-3.5" />
+                Issue
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setModal({ mode: "return" })} disabled={materials.length === 0}>
+                <ArrowDownToLine className="size-3.5" />
+                Return
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -198,6 +213,17 @@ export function MaterialTransactionsPanel({
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
+                        {canMove && isOpenRequest(tx) && (
+                          <Button
+                            size="sm"
+                            disabled={isPending}
+                            onClick={() => setModal({ mode: "issue", fromRequest: tx })}
+                            aria-label={`Issue untuk permintaan ${tx.materialCode}`}
+                          >
+                            <PackageCheck className="size-3.5" />
+                            Issue
+                          </Button>
+                        )}
                         {canCancel(tx) && (
                           <Button
                             size="sm"
@@ -219,15 +245,18 @@ export function MaterialTransactionsPanel({
         </div>
       )}
 
-      {modalOpen && (
+      {modal && (
         <MaterialTransactionModal
+          key={`${modal.mode}-${modal.fromRequest?.id ?? "new"}`}
           projectId={projectId}
+          mode={modal.mode}
+          fromRequest={modal.fromRequest}
           materials={materials}
           workItems={workItems}
-          onClose={() => setModalOpen(false)}
+          onClose={() => setModal(null)}
           onSuccess={(text) => {
             onFeedback({ type: "success", text });
-            setFilter("open_requests");
+            setFilter(modal.mode === "request" ? "open_requests" : "all");
             router.refresh();
           }}
         />
