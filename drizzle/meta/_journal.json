@@ -120,6 +120,13 @@
       "when": 1797060000000,
       "tag": "0017_punch_closure",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797070000000,
+      "tag": "0018_material_transactions",
+      "breakpoints": true
     }
   ]
 }

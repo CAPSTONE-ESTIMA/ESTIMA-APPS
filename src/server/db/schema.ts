@@ -425,6 +425,46 @@ export const materials = pgTable(
   ]
 );
 
+/**
+ * Permintaan & Mutasi Gudang (PRD 4.8 — SCRUM-67/68).
+ * - request: kebutuhan material lapangan tertaut Work Item; TIDAK mengubah saldo stok.
+ * - issue / return: mutasi gudang tervalidasi saldo (lihat src/lib/material-rules.ts).
+ */
+export const materialTransactions = pgTable(
+  "material_transactions",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    materialId: text("material_id")
+      .notNull()
+      .references(() => materials.id, { onDelete: "cascade" }),
+    workItemId: text("work_item_id").references((): AnyPgColumn => workItems.id, { onDelete: "set null" }),
+    type: text("type", { enum: ["request", "issue", "return"] }).notNull(),
+    qty: doublePrecision("qty").notNull(),
+    /** Status permintaan: pending → fulfilled / cancelled. Issue & return selalu "posted". */
+    status: text("status", { enum: ["pending", "fulfilled", "cancelled", "posted"] })
+      .notNull()
+      .default("pending"),
+    /** Issue yang memenuhi sebuah request menautkan request tsb. */
+    requestId: text("request_id").references((): AnyPgColumn => materialTransactions.id, {
+      onDelete: "set null",
+    }),
+    notes: text("notes"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("material_tx_project_type_idx").on(t.projectId, t.type, t.status),
+    index("material_tx_material_idx").on(t.materialId),
+    index("material_tx_work_item_idx").on(t.workItemId),
+  ]
+);
+
 export const qaInspections = pgTable(
   "qa_inspections",
   {

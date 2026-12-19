@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ProjectSummary } from "@/features/project/schema";
+import type { WorkItemOption } from "@/features/wbs/schema";
 import {
   MATERIAL_CATEGORY_META,
   MATERIAL_LIFECYCLE_META,
@@ -24,13 +25,18 @@ import {
   type MaterialCategory,
   type MaterialItem,
   type MaterialLifecycle,
+  type MaterialTransactionItem,
 } from "./schema";
 import { deleteMaterialAction, updateMaterialLifecycleAction } from "./actions";
 import { MaterialFormModal } from "./material-form-modal";
+import { MaterialTransactionsPanel } from "./material-transactions-panel";
 
 interface MaterialsViewProps {
   activeProject: ProjectSummary | null;
   items: MaterialItem[];
+  transactions: MaterialTransactionItem[];
+  workItems: WorkItemOption[];
+  currentUserId: string;
 }
 
 const CATEGORY_FILTERS: { value: "all" | MaterialCategory; label: string }[] = [
@@ -42,7 +48,7 @@ const CATEGORY_FILTERS: { value: "all" | MaterialCategory; label: string }[] = [
   { value: "ppe_tools", label: "PPE & Tools" },
 ];
 
-export function MaterialsView({ activeProject, items }: MaterialsViewProps) {
+export function MaterialsView({ activeProject, items, transactions, workItems, currentUserId }: MaterialsViewProps) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | MaterialCategory>("all");
@@ -461,6 +467,16 @@ export function MaterialsView({ activeProject, items }: MaterialsViewProps) {
           </div>
         </div>
       )}
+
+      <MaterialTransactionsPanel
+        projectId={activeProject.id}
+        role={activeProject.role}
+        currentUserId={currentUserId}
+        materials={items}
+        workItems={workItems}
+        transactions={transactions}
+        onFeedback={setFeedback}
+      />
 
       {modalOpen && (
         <MaterialFormModal

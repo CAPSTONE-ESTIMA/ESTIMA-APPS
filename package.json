@@ -21,7 +21,8 @@
     "db:seed": "node scripts/seed.mjs",
     "test:insulation": "node --experimental-strip-types --test tests/insulation/*.test.mjs",
     "test:quality": "node --experimental-strip-types --test tests/quality/*.test.mjs",
-    "test:punchlist": "node --experimental-strip-types --test tests/punchlist/*.test.mjs"
+    "test:punchlist": "node --experimental-strip-types --test tests/punchlist/*.test.mjs",
+    "test:materials": "node --experimental-strip-types --test tests/materials/*.test.mjs"
   },
   "engines": {
     "node": ">=22.0.0"

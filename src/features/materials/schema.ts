@@ -82,3 +82,61 @@ export interface MaterialItem {
   createdAt: string;
   updatedAt: string;
 }
+
+/* ------------------------------------------------------------------ */
+/* Permintaan & Mutasi Gudang — material_transactions (SCRUM-67/68)    */
+/* ------------------------------------------------------------------ */
+
+export const materialTransactionTypeValues = ["request", "issue", "return"] as const;
+export type MaterialTransactionType = (typeof materialTransactionTypeValues)[number];
+
+export const materialTransactionStatusValues = ["pending", "fulfilled", "cancelled", "posted"] as const;
+export type MaterialTransactionStatus = (typeof materialTransactionStatusValues)[number];
+
+export const MATERIAL_TX_TYPE_META: Record<MaterialTransactionType, { label: string; badgeClass: string }> = {
+  request: { label: "Request", badgeClass: "border-amber-200 bg-amber-50 text-amber-800" },
+  issue: { label: "Issue", badgeClass: "border-blue-200 bg-blue-50 text-blue-700" },
+  return: { label: "Return", badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+};
+
+export const MATERIAL_TX_STATUS_META: Record<MaterialTransactionStatus, { label: string; badgeClass: string }> = {
+  pending: { label: "Menunggu Warehouse", badgeClass: "border-amber-200 bg-amber-50 text-amber-800" },
+  fulfilled: { label: "Terpenuhi", badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  cancelled: { label: "Dibatalkan", badgeClass: "border-slate-200 bg-slate-100 text-slate-600" },
+  posted: { label: "Tercatat", badgeClass: "border-slate-200 bg-slate-50 text-slate-700" },
+};
+
+const txQtySchema = z
+  .number({ error: "Qty harus berupa angka." })
+  .positive("Qty harus lebih dari 0.")
+  .max(10_000_000, "Qty terlalu besar.");
+
+/** Supervisor mengajukan kebutuhan material lapangan (SCRUM-67). */
+export const materialRequestInputSchema = z.object({
+  materialId: z.string().trim().min(1, "Pilih material yang diminta."),
+  workItemId: z.string().trim().min(1, "Pilih Work Item terkait."),
+  qty: txQtySchema,
+  notes: z.string().trim().max(500, "Catatan maksimal 500 karakter.").optional().or(z.literal("")),
+});
+export type MaterialRequestInput = z.infer<typeof materialRequestInputSchema>;
+
+export interface MaterialTransactionItem {
+  id: string;
+  projectId: string;
+  materialId: string;
+  materialCode: string;
+  materialName: string;
+  unit: string;
+  workItemId: string | null;
+  workItemCode: string | null;
+  workItemDescription: string | null;
+  type: MaterialTransactionType;
+  qty: number;
+  status: MaterialTransactionStatus;
+  requestId: string | null;
+  notes: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

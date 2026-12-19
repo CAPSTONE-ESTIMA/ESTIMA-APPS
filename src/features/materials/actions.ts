@@ -3,12 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import {
+  cancelMaterialRequest,
   createMaterial,
   deleteMaterial,
+  requestMaterial,
   updateMaterial,
   updateMaterialLifecycle,
 } from "@/server/services/material.service";
-import type { MaterialInput, MaterialLifecycle } from "./schema";
+import type { MaterialInput, MaterialLifecycle, MaterialRequestInput } from "./schema";
 
 export type MaterialActionResult<T = undefined> =
   | { ok: true; data?: T }
@@ -80,6 +82,33 @@ export async function deleteMaterialAction(
     await deleteMaterial(projectId, materialId);
     revalidatePath("/materials");
     revalidatePath("/dashboard");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function requestMaterialAction(
+  projectId: string,
+  input: MaterialRequestInput
+): Promise<MaterialActionResult<{ id: string }>> {
+  try {
+    const created = await requestMaterial(projectId, input);
+    revalidatePath("/materials");
+    return { ok: true, data: { id: created.id } };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function cancelMaterialRequestAction(
+  projectId: string,
+  transactionId: string,
+  reason: string
+): Promise<MaterialActionResult> {
+  try {
+    await cancelMaterialRequest(projectId, transactionId, reason);
+    revalidatePath("/materials");
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatError(err) };
