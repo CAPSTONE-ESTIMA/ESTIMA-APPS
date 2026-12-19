@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  HardHat,
   LayoutDashboard,
   FolderKanban,
   Network,
@@ -238,17 +238,27 @@ export function AppShell({
             className="flex items-center gap-2.5 text-white focus-visible:rounded"
             title="ESTIMA Project Management"
           >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[#173e66] text-blue-200 ring-1 ring-white/10">
-              <HardHat className="size-5" />
-            </span>
-            {!collapsed && (
-              <span className="min-w-0">
-                <strong className="block text-base font-bold leading-none tracking-[0.16em]">
-                  ESTIMA
-                </strong>
-                <span className="mt-1 block font-mono text-[9px] tracking-[0.14em] text-slate-400">
-                  PROJECT CONTROL
-                </span>
+            {collapsed ? (
+              <span className="flex size-10 shrink-0 items-center justify-start overflow-hidden rounded-md bg-white px-1 ring-1 ring-white/10">
+                <Image
+                  src="/figma/login/48198.png"
+                  width={197}
+                  height={55}
+                  alt="ESTIMA"
+                  priority
+                  className="h-7 w-auto max-w-none"
+                />
+              </span>
+            ) : (
+              <span className="flex h-11 items-center rounded-md bg-white px-2.5 ring-1 ring-white/10">
+                <Image
+                  src="/figma/login/48198.png"
+                  width={197}
+                  height={55}
+                  alt="ESTIMA — One Stop Insulation Services"
+                  priority
+                  className="h-8 w-auto"
+                />
               </span>
             )}
           </Link>
@@ -300,16 +310,14 @@ export function AppShell({
                 onClick={() => setMobileOpen(false)}
                 className="flex items-center gap-2.5 text-white"
               >
-                <span className="flex size-8 items-center justify-center rounded-md bg-[#173e66] text-blue-200">
-                  <HardHat className="size-4" />
-                </span>
-                <span>
-                  <strong className="block text-sm font-bold leading-none tracking-[0.16em]">
-                    ESTIMA
-                  </strong>
-                  <span className="mt-1 block font-mono text-[9px] tracking-[0.12em] text-slate-400">
-                    PROJECT CONTROL
-                  </span>
+                <span className="flex h-10 items-center rounded-md bg-white px-2.5">
+                  <Image
+                    src="/figma/login/48198.png"
+                    width={197}
+                    height={55}
+                    alt="ESTIMA — One Stop Insulation Services"
+                    className="h-7 w-auto"
+                  />
                 </span>
               </Link>
               <button
