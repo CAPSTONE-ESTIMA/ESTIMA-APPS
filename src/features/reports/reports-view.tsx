@@ -11,7 +11,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { ProjectSummary } from "@/features/project/schema";
+import type { CostBasis, ProjectSummary } from "@/features/project/schema";
 import { calcScaffoldVolume, type ScaffoldItem } from "@/features/scaffolding/schema";
 import type { InsulationWorkItem } from "@/features/insulation/schema";
 import type { PlanningActivityItem } from "@/features/planning/schema";
@@ -22,6 +22,8 @@ import type { QaInspectionItem } from "@/features/quality/schema";
 import type { PunchItemRecord } from "@/features/punchlist/schema";
 import { InsulationExportButton } from "@/features/insulation/insulation-export-button";
 import { computeQaPassRate, summarizeClientApproval } from "@/lib/qa-metrics";
+import { computeResourceCostRecap } from "@/lib/cost-recap";
+import { CostRecapSection } from "./cost-recap-section";
 
 interface ReportsViewProps {
   activeProject: ProjectSummary | null;
@@ -33,6 +35,7 @@ interface ReportsViewProps {
   materials: MaterialItem[];
   qaInspections: QaInspectionItem[];
   punchItems: PunchItemRecord[];
+  costBasis: CostBasis;
   canExportInsulationXlsx?: boolean;
 }
 
@@ -71,6 +74,7 @@ export function ReportsView({
   materials,
   qaInspections,
   punchItems,
+  costBasis,
   canExportInsulationXlsx = false,
 }: ReportsViewProps) {
   if (!activeProject) {
@@ -142,6 +146,9 @@ export function ReportsView({
   const qaApproval = summarizeClientApproval(qaInspections);
   const openPunch = punchItems.filter((p) => p.status !== "closed").length;
   const catAOpen = punchItems.filter((p) => p.category === "cat_a" && p.status !== "closed").length;
+  const costRecap = computeResourceCostRecap({ manpower, materials, costBasis });
+  const projectSettingsHref =
+    activeProject.role === "manager" ? `/projects/${encodeURIComponent(activeProject.code)}` : null;
 
   const exportCatalog = [
     {
@@ -353,6 +360,8 @@ export function ReportsView({
           </div>
         </div>
       </section>
+
+      <CostRecapSection recap={costRecap} settingsHref={projectSettingsHref} />
 
       {/* Export Center */}
       <div>
