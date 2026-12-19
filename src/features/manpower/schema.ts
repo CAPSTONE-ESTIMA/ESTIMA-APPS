@@ -76,3 +76,42 @@ export interface ManpowerItem {
   createdAt: string;
   updatedAt: string;
 }
+
+export const CERT_EXPIRING_SOON_DAYS = 30;
+
+export type CertExpiryState = "none" | "valid" | "expiring_soon" | "expired";
+
+export interface CertExpiryInfo {
+  state: CertExpiryState;
+  daysRemaining: number | null;
+}
+
+/**
+ * Evaluates personnel certification expiry status using UTC calendar dates (SCRUM-64):
+ * - expired: certExpiry < today
+ * - expiring_soon: 0 <= daysRemaining <= CERT_EXPIRING_SOON_DAYS (30 days)
+ * - valid: daysRemaining > 30
+ */
+export function getCertificationExpiryInfo(
+  certExpiry: string | null | undefined,
+  referenceDateIso?: string,
+  warningWindowDays = CERT_EXPIRING_SOON_DAYS
+): CertExpiryInfo {
+  const raw = certExpiry?.trim();
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return { state: "none", daysRemaining: null };
+  }
+  const today = referenceDateIso ?? new Date().toISOString().slice(0, 10);
+  const [ey, em, ed] = raw.split("-").map(Number);
+  const [ty, tm, td] = today.split("-").map(Number);
+  const diffMs = Date.UTC(ey, em - 1, ed) - Date.UTC(ty, tm - 1, td);
+  const daysRemaining = Math.round(diffMs / 86_400_000);
+
+  if (daysRemaining < 0) {
+    return { state: "expired", daysRemaining };
+  }
+  if (daysRemaining <= warningWindowDays) {
+    return { state: "expiring_soon", daysRemaining };
+  }
+  return { state: "valid", daysRemaining };
+}
