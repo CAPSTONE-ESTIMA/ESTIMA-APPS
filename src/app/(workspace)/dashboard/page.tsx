@@ -9,6 +9,7 @@ import { listProjectPlanningActivities } from "@/server/services/planning.servic
 import { listProjectDailyReports } from "@/server/services/daily-report.service";
 import { listProjectManpower } from "@/server/services/manpower.service";
 import { listProjectMaterials } from "@/server/services/material.service";
+import { isMaterialLowStock } from "@/features/materials/schema";
 import { listProjectQaInspections } from "@/server/services/quality.service";
 import { listProjectPunchItems } from "@/server/services/punchlist.service";
 import { listProjectHseRecords } from "@/server/services/hse.service";
@@ -83,7 +84,7 @@ export default async function Dashboard() {
     ).toFixed(1)
   );
   const activePob = manpowerItems.filter((m) => m.status === "active").length;
-  const lowStockCount = materialItems.filter((m) => m.stockAvailable <= m.minStock).length;
+  const lowStockCount = materialItems.filter((m) => isMaterialLowStock(m)).length;
 
   const pendingInspections =
     scaffolds.filter(

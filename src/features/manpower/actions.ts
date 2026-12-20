@@ -5,10 +5,12 @@ import { ZodError } from "zod";
 import {
   createManpower,
   deleteManpower,
+  deleteManpowerTimesheet,
+  saveManpowerTimesheet,
   updateManpower,
   updateManpowerStatus,
 } from "@/server/services/manpower.service";
-import type { ManpowerInput, ManpowerStatus } from "./schema";
+import type { ManpowerInput, ManpowerStatus, ManpowerTimesheetInput } from "./schema";
 
 export type ManpowerActionResult<T = undefined> =
   | { ok: true; data?: T }
@@ -80,6 +82,37 @@ export async function deleteManpowerAction(
     await deleteManpower(projectId, recordId);
     revalidatePath("/manpower");
     revalidatePath("/dashboard");
+    revalidatePath("/reports");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function saveManpowerTimesheetAction(
+  projectId: string,
+  input: ManpowerTimesheetInput
+): Promise<ManpowerActionResult<{ mode: "created" | "updated" }>> {
+  try {
+    const res = await saveManpowerTimesheet(projectId, input);
+    revalidatePath("/manpower");
+    revalidatePath("/dashboard");
+    revalidatePath("/reports");
+    return { ok: true, data: { mode: res.mode } };
+  } catch (err) {
+    return { ok: false, error: formatError(err) };
+  }
+}
+
+export async function deleteManpowerTimesheetAction(
+  projectId: string,
+  timesheetId: string
+): Promise<ManpowerActionResult> {
+  try {
+    await deleteManpowerTimesheet(projectId, timesheetId);
+    revalidatePath("/manpower");
+    revalidatePath("/dashboard");
+    revalidatePath("/reports");
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatError(err) };

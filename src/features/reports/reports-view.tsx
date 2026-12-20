@@ -17,7 +17,7 @@ import type { InsulationWorkItem } from "@/features/insulation/schema";
 import type { PlanningActivityItem } from "@/features/planning/schema";
 import type { DailyReportItem } from "@/features/daily-reports/schema";
 import type { ManpowerItem } from "@/features/manpower/schema";
-import type { MaterialItem } from "@/features/materials/schema";
+import { isMaterialLowStock, type MaterialItem } from "@/features/materials/schema";
 import type { QaInspectionItem } from "@/features/quality/schema";
 import type { PunchItemRecord } from "@/features/punchlist/schema";
 import { InsulationExportButton } from "@/features/insulation/insulation-export-button";
@@ -187,7 +187,7 @@ export function ReportsView({
     insulation.length > 0
       ? Math.round(insulation.reduce((s, i) => s + i.progressPercent, 0) / insulation.length)
       : 0;
-  const lowStock = materials.filter((m) => m.stockAvailable <= m.minStock).length;
+  const lowStock = materials.filter((m) => isMaterialLowStock(m)).length;
   const qaPass = computeQaPassRate(qaInspections);
   const qaApproval = summarizeClientApproval(qaInspections);
   const openPunch = punchItems.filter((p) => p.status !== "closed").length;

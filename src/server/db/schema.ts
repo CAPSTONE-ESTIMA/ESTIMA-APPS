@@ -803,3 +803,33 @@ export const progressEntries = pgTable(
     index("progress_entries_work_item_idx").on(t.workItemId),
   ]
 );
+
+/**
+ * Manpower Daily Timesheets (UC-13 / SCRUM-65):
+ * Daily regular & overtime hours per personnel per date (0 < regular + overtime <= 24).
+ */
+export const manpowerTimesheets = pgTable(
+  "manpower_timesheets",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    manpowerId: text("manpower_id")
+      .notNull()
+      .references(() => manpowerRecords.id, { onDelete: "cascade" }),
+    workDate: text("work_date").notNull(),
+    regularHours: doublePrecision("regular_hours").notNull().default(0),
+    overtimeHours: doublePrecision("overtime_hours").notNull().default(0),
+    notes: text("notes"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("manpower_timesheets_person_date_uq").on(t.projectId, t.manpowerId, t.workDate),
+    index("manpower_timesheets_project_date_idx").on(t.projectId, t.workDate),
+  ]
+);

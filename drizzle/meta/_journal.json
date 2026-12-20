@@ -134,6 +134,13 @@
       "when": 1797080000000,
       "tag": "0019_material_stock_non_negative",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797698000000,
+      "tag": "0020_manpower_timesheets",
+      "breakpoints": true
     }
   ]
 }

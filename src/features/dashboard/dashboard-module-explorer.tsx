@@ -52,6 +52,7 @@ import {
 import {
   MATERIAL_CATEGORY_META,
   MATERIAL_LIFECYCLE_META,
+  isMaterialLowStock,
   type MaterialItem,
 } from "@/features/materials/schema";
 import {
@@ -214,7 +215,7 @@ export function DashboardModuleExplorer({
       title: "Materials",
       href: "/materials",
       metric: `${materials.length} SKU`,
-      detail: `${materials.filter((m) => m.stockAvailable <= m.minStock).length} low stock alert`,
+      detail: `${materials.filter((m) => isMaterialLowStock(m)).length} low stock alert`,
       icon: Package,
     },
     {
@@ -695,7 +696,7 @@ export function DashboardModuleExplorer({
                   {materials.map((m) => {
                     const cat = MATERIAL_CATEGORY_META[m.category];
                     const lc = MATERIAL_LIFECYCLE_META[m.lifecycleStatus];
-                    const low = m.stockAvailable <= m.minStock;
+                    const low = isMaterialLowStock(m);
                     return (
                       <tr key={m.id} className={cn("hover:bg-slate-50/80", low && "bg-red-50/30")}>
                         <td className="px-4 py-3 font-mono text-xs font-semibold">{m.materialCode}</td>

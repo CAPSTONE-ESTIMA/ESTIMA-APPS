@@ -21,6 +21,7 @@ import type { WorkItemOption } from "@/features/wbs/schema";
 import {
   MATERIAL_CATEGORY_META,
   MATERIAL_LIFECYCLE_META,
+  isMaterialLowStock,
   materialLifecycleValues,
   type MaterialCategory,
   type MaterialItem,
@@ -59,7 +60,7 @@ export function MaterialsView({ activeProject, items, transactions, workItems, c
   const [isPending, startTransition] = useTransition();
 
   const stats = useMemo(() => {
-    const lowStock = items.filter((m) => m.stockAvailable <= m.minStock).length;
+    const lowStock = items.filter((m) => isMaterialLowStock(m)).length;
     const reservedItems = items.filter((m) => m.stockReserved > 0 || m.lifecycleStatus === "reserved").length;
     const issuedItems = items.filter((m) => m.stockIssued > 0 || m.lifecycleStatus === "issued").length;
     const damaged = items.filter((m) => m.lifecycleStatus === "damaged_lost").length;
@@ -77,7 +78,7 @@ export function MaterialsView({ activeProject, items, transactions, workItems, c
     const q = search.trim().toLowerCase();
     return items.filter((m) => {
       if (categoryFilter !== "all" && m.category !== categoryFilter) return false;
-      if (onlyLowStock && m.stockAvailable > m.minStock) return false;
+      if (onlyLowStock && !isMaterialLowStock(m)) return false;
       if (!q) return true;
       return (
         m.materialCode.toLowerCase().includes(q) ||
@@ -359,18 +360,22 @@ export function MaterialsView({ activeProject, items, transactions, workItems, c
                 {filtered.map((item) => {
                   const catMeta = MATERIAL_CATEGORY_META[item.category];
                   const lcMeta = MATERIAL_LIFECYCLE_META[item.lifecycleStatus];
-                  const isLow = item.stockAvailable <= item.minStock;
+                  const isLow = isMaterialLowStock(item);
+                  const deficit = isLow ? Number((item.minStock - item.stockAvailable).toFixed(2)) : 0;
 
                   return (
-                    <tr key={item.id} className={cn("hover:bg-slate-50/80", isLow && "bg-red-50/30")}>
+                    <tr key={item.id} className={cn("hover:bg-slate-50/80", isLow && "bg-red-50/40")}>
                       <td className="whitespace-nowrap px-4 py-3.5 align-top">
                         <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-900">
                           {item.materialCode}
                         </span>
                         {isLow && (
-                          <p className="mt-1.5 inline-flex items-center gap-1 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-700">
+                          <p
+                            title={`Stok tersedia (${item.stockAvailable}) di bawah batas minimum (${item.minStock})`}
+                            className="mt-1.5 inline-flex items-center gap-1 rounded border border-red-200 bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-700"
+                          >
                             <AlertTriangle className="size-3" />
-                            Low Stock
+                            Low Stock (-{deficit})
                           </p>
                         )}
                       </td>

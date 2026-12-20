@@ -83,6 +83,17 @@ export interface MaterialItem {
   updatedAt: string;
 }
 
+/**
+ * Canonical Low Stock rule (SCRUM-66):
+ * Material is flagged Low Stock strictly when `stockAvailable < minStock`.
+ */
+export function isMaterialLowStock(item: {
+  stockAvailable: number;
+  minStock: number;
+}): boolean {
+  return item.stockAvailable < item.minStock;
+}
+
 /* ------------------------------------------------------------------ */
 /* Permintaan & Mutasi Gudang — material_transactions (SCRUM-67/68)    */
 /* ------------------------------------------------------------------ */
