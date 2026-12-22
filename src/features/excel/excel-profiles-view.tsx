@@ -36,6 +36,7 @@ import {
   deleteExcelProfileAction,
   updateExcelProfileAction,
 } from "./actions";
+import { ExcelStagingPanel } from "./excel-staging-panel";
 
 interface ExcelProfilesViewProps {
   activeProject: ProjectSummary | null;
@@ -66,6 +67,7 @@ export function ExcelProfilesView({
 }: ExcelProfilesViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [activeTab, setActiveTab] = useState<"profiles" | "import">("import");
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -309,19 +311,34 @@ export function ExcelProfilesView({
 
       {/* Sub-Tabs Navigation */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-        <span className="inline-flex items-center gap-2 rounded-md border border-primary bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground">
-          <SlidersHorizontal className="size-3.5" />
-          Profiles Mapping ({profiles.length})
-        </span>
-        <span
-          title="Akan diaktifkan pada SCRUM-72 (Import Wizard 5 Tahap)"
-          className="inline-flex cursor-not-allowed items-center gap-2 rounded-md border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-400"
+        <button
+          type="button"
+          onClick={() => setActiveTab("import")}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-semibold transition-colors",
+            activeTab === "import"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-white text-slate-600 hover:bg-slate-50"
+          )}
         >
           <FileSpreadsheet className="size-3.5" />
-          Import 5 Tahap (SCRUM-72)
-        </span>
+          Import Staging (Tahap 1–2)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("profiles")}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-semibold transition-colors",
+            activeTab === "profiles"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-white text-slate-600 hover:bg-slate-50"
+          )}
+        >
+          <SlidersHorizontal className="size-3.5" />
+          Profiles Mapping ({profiles.length})
+        </button>
         <span
-          title="Akan diaktifkan pada SCRUM-73 (Export Workbook)"
+          title="Akan diaktifkan pada SCRUM-73 / berikutnya"
           className="inline-flex cursor-not-allowed items-center gap-2 rounded-md border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-400"
         >
           <Layers className="size-3.5" />
@@ -385,7 +402,15 @@ export function ExcelProfilesView({
         </div>
       )}
 
-      <div className={cn("grid gap-6", canWrite ? "xl:grid-cols-[410px_1fr]" : "grid-cols-1")}>
+      {activeTab === "import" ? (
+        <ExcelStagingPanel
+          activeProject={activeProject}
+          profiles={profiles}
+          canWrite={canWrite}
+          onFeedback={setFeedback}
+        />
+      ) : (
+        <div className={cn("grid gap-6", canWrite ? "xl:grid-cols-[410px_1fr]" : "grid-cols-1")}>
         {/* Create / Edit Profile Form */}
         {canWrite && (
           <section className="h-fit rounded-md border border-border bg-white p-5">
@@ -763,6 +788,7 @@ export function ExcelProfilesView({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

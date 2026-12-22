@@ -81,3 +81,31 @@ export function normalizeColumnMapping(raw: unknown): ExcelColumnMapping {
   if (parsed.success) return parsed.data;
   return { ...PROJECT_SHELL_REFERENCE_PROFILE.columnMapping };
 }
+
+/**
+ * Canonical staged row produced by Stage 1–2 (Upload + Profile Column Mapping)
+ * in `/excel-integration`. Strictly kept in client staging until committed (SCRUM-72).
+ */
+export interface ExcelStagedCanonicalRow {
+  rowNumber: number;
+  workItemCode: string;
+  equipmentOrTag: string;
+  description: string;
+  contractQty: number | null;
+  qtyDone: number | null;
+  uom: string;
+  date: string;
+  remarks: string;
+  rawRow: Record<string, string>;
+}
+
+export interface ExcelStagingResult {
+  fileName: string;
+  fileSizeBytes: number;
+  extension: ".xlsx" | ".xls" | ".csv";
+  checksumSha256: string;
+  sheetUsed: string;
+  availableSheets: string[];
+  detectedHeaders: string[];
+  rows: ExcelStagedCanonicalRow[];
+}
