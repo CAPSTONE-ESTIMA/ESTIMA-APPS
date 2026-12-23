@@ -35,6 +35,13 @@ export const coreModuleKeys = [
 ] as const;
 export type CoreModuleKey = (typeof coreModuleKeys)[number];
 
+/** Slug modul (src/config/modules.ts) yang dimatikan di konfigurasi proyek. */
+export function getDisabledModuleSlugs(config: ProjectConfiguration): string[] {
+  return coreModuleKeys
+    .filter((key) => !config.enabledModules[key])
+    .map((key) => (key === "excelIntegration" ? "excel-integration" : key));
+}
+
 export const weightBasisValues = ["weight_factor", "contract_qty"] as const;
 export const overrunPolicyValues = ["warn_and_classify", "block_overrun"] as const;
 export const progressApproverRoleValues = ["project_control", "manager"] as const;
@@ -287,6 +294,8 @@ export interface ProjectSummary {
   status: ProjectStatus;
   role: ProjectRole;
   createdAt: string;
+  /** Slug modul yang dimatikan Project Manager di proyek ini. */
+  disabledModules: string[];
 }
 
 export interface ProjectDetailMember {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ModuleAccessDenied } from "@/components/layout/module-access-denied";
-import { canAccessModule } from "@/config/modules";
+import { getModuleDenial } from "@/server/auth/module-access";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
 import { listProjectQaInspections } from "@/server/services/quality.service";
@@ -16,9 +16,8 @@ export default async function QualityPage() {
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
-  if (activeProject && !canAccessModule("quality", (session.user as { systemRole?: string }).systemRole ?? "member", activeProject.role)) {
-    return <ModuleAccessDenied slug="quality" projectCode={activeProject.code} />;
-  }
+  const denial = await getModuleDenial("quality", activeProject);
+  if (denial) return <ModuleAccessDenied slug="quality" projectCode={activeProject?.code ?? ""} reason={denial} />;
 
   const [records, scaffoldTags] = activeProject
     ? await Promise.all([listProjectQaInspections(activeProject.id), listProjectScaffoldTags(activeProject.id)])

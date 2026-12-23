@@ -154,17 +154,20 @@ export const modules: readonly AppModule[] = [
 
 export function getVisibleModules(
   systemRole: string,
-  projectRole?: ProjectRole | string | null
+  projectRole?: ProjectRole | string | null,
+  /** Modul yang dimatikan di konfigurasi proyek aktif; berlaku untuk semua role. */
+  disabledModules: readonly string[] = []
 ): readonly AppModule[] {
+  const enabled = modules.filter((m) => !disabledModules.includes(m.slug));
   if (systemRole === "admin") {
-    return modules;
+    return enabled;
   }
 
   if (!projectRole) {
-    return modules.filter((m) => m.slug === "dashboard" || m.slug === "projects");
+    return enabled.filter((m) => m.slug === "dashboard" || m.slug === "projects");
   }
 
-  return modules.filter((m) =>
+  return enabled.filter((m) =>
     (m.allowedRoles as readonly string[]).includes(projectRole)
   );
 }
@@ -172,7 +175,8 @@ export function getVisibleModules(
 export function canAccessModule(
   slug: ModuleIconName,
   systemRole: string,
-  projectRole?: ProjectRole | string | null
+  projectRole?: ProjectRole | string | null,
+  disabledModules: readonly string[] = []
 ): boolean {
-  return getVisibleModules(systemRole, projectRole).some((m) => m.slug === slug);
+  return getVisibleModules(systemRole, projectRole, disabledModules).some((m) => m.slug === slug);
 }

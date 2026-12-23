@@ -105,8 +105,8 @@ export function AppShell({
   const activeProjectRole = activeProject?.role ?? null;
 
   const visibleModules = useMemo(
-    () => getVisibleModules(userRole, activeProjectRole),
-    [userRole, activeProjectRole]
+    () => getVisibleModules(userRole, activeProjectRole, activeProject?.disabledModules),
+    [userRole, activeProjectRole, activeProject]
   );
 
   const displayRoleLabel =

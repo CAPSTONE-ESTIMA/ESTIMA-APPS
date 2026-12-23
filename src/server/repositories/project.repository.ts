@@ -27,6 +27,7 @@ export async function findProjectsForUser(userId: string) {
       status: projects.status,
       role: projectMembers.role,
       createdAt: projects.createdAt,
+      configuration: projects.configuration,
     })
     .from(projectMembers)
     .innerJoin(projects, eq(projectMembers.projectId, projects.id))

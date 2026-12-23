@@ -13,6 +13,7 @@ import {
   updateProjectStatusRecord,
 } from "@/server/repositories/project.repository";
 import {
+  getDisabledModuleSlugs,
   normalizeProjectConfig,
   projectConfigSchema,
   projectInputSchema,
@@ -29,9 +30,10 @@ export const ACTIVE_PROJECT_COOKIE = "estima_active_project_id";
 export async function listMyProjects(): Promise<ProjectSummary[]> {
   const session = await requireSession();
   const rows = await findProjectsForUser(session.user.id);
-  return rows.map((row) => ({
+  return rows.map(({ configuration, ...row }) => ({
     ...row,
     createdAt: row.createdAt.toISOString(),
+    disabledModules: getDisabledModuleSlugs(normalizeProjectConfig(configuration)),
   }));
 }
 
@@ -62,6 +64,7 @@ export const getProjectDetailByKey = cache(
       status: row.status,
       role: row.role,
       createdAt: row.createdAt.toISOString(),
+      disabledModules: getDisabledModuleSlugs(normalizeProjectConfig(row.configuration)),
       configuration: normalizeProjectConfig(row.configuration),
       members,
     };

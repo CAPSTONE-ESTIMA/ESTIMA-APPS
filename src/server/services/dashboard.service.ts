@@ -75,7 +75,7 @@ export async function getActiveProjectDashboard(project: ProjectSummary, systemR
   const kpi = toProjectKpi(project, data);
   const { workItems, scaffolds, insulation, qa, punch, manpower } = data;
 
-  const visible = new Set<string>(getVisibleModules(systemRole, project.role).map((m) => m.slug));
+  const visible = new Set<string>(getVisibleModules(systemRole, project.role, project.disabledModules).map((m) => m.slug));
   const card = (slug: ModuleIconName, title: string, metric: string, detail: string): ModuleSummary => ({
     slug,
     title,

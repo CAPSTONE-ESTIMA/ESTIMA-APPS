@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ModuleAccessDenied } from "@/components/layout/module-access-denied";
-import { canAccessModule } from "@/config/modules";
+import { getModuleDenial } from "@/server/auth/module-access";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
 import { findProjectByIdForUser } from "@/server/repositories/project.repository";
@@ -18,9 +18,8 @@ export default async function ScaffoldingPage() {
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
-  if (activeProject && !canAccessModule("scaffolding", (session.user as { systemRole?: string }).systemRole ?? "member", activeProject.role)) {
-    return <ModuleAccessDenied slug="scaffolding" projectCode={activeProject.code} />;
-  }
+  const denial = await getModuleDenial("scaffolding", activeProject);
+  if (denial) return <ModuleAccessDenied slug="scaffolding" projectCode={activeProject?.code ?? ""} reason={denial} />;
 
   const [scaffolds, projectRow, workItems] = activeProject
     ? await Promise.all([
