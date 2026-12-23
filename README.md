@@ -1,103 +1,100 @@
-# ESTIMA Project Management System
+# ESTIMA
 
-Fondasi Next.js full-stack berdasarkan PRD v1.2. Desain UI utama:
-[Figma APP UI UX](https://www.figma.com/design/4oFPFJCJ4i7F2KJjYjMT8u/APP-UI-UX?node-id=1-26).
-Halaman login mengikuti frame Figma `1:2`. Shell workspace masih sementara.
+ESTIMA adalah aplikasi manajemen proyek terpadu untuk PT Estima Reka Sakti, kontraktor scaffolding dan insulasi industri. Aplikasi ini mencakup WBS, progress berbasis approval, scaffolding, insulasi, QA/QC, punch list, manpower, material, export Excel, serta dashboard dan laporan.
 
-## Menjalankan aplikasi
+| Dokumen | Isi |
+| --- | --- |
+| [Arsitektur](docs/architecture.md) | Lapisan kode, alur data, dan aturan yang harus dijaga |
+| [Autentikasi](docs/auth.md) | Login, session, rate limit, dan admin pertama |
+| [User manual](docs/user-manual/README.md) | Panduan pemakaian per peran dengan tangkapan layar |
+| [Black Box Testing](docs/testing/black-box-rencana.md) | Metode, temuan, dan hasil pengujian |
+| [UAT](docs/testing/uat-skenario.md) dan [SUS](docs/testing/sus-panduan.md) | Bahan pengujian bersama pengguna |
+| [ERD](docs/erd-estima-capstone.md) | Struktur basis data |
+| [PRD](PRD_ESTIMA_Capstone_AsBuilt.md) | Kebutuhan dan ruang lingkup |
 
-Prasyarat: Node.js 22+ dan npm. Docker diperlukan untuk PostgreSQL/MinIO lokal.
+## Prasyarat
 
-```powershell
+- Node.js 22 atau lebih baru dan npm
+- PostgreSQL 16, atau Docker untuk menjalankannya melalui `compose.yaml`
+
+## Menjalankan di komputer lokal
+
+```bash
 npm install
-Copy-Item .env.example .env.local
-# Isi BETTER_AUTH_SECRET dengan nilai acak minimal 32 karakter.
-npm run infra:up
+cp .env.example .env.local      # PowerShell: Copy-Item .env.example .env.local
+npm run infra:up                # PostgreSQL dan MinIO melalui Docker
 npm run db:migrate
 npm run auth:create-admin
+npm run db:seed                 # opsional, data demo
 npm run dev
 ```
 
-Buka http://localhost:3000/login. Halaman login dapat dibuka tanpa database;
-proses autentikasi dan workspace memerlukan environment serta migrasi database.
-Generate secret: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
+Buka http://localhost:3000/login.
 
-MinIO console: http://localhost:9001. Kredensial lokal ada di `compose.yaml`.
-Buat bucket privat `estima` melalui console sebelum mengembangkan upload.
-Kredensial compose hanya untuk development; gunakan secret terpisah untuk deployment.
+### Environment
 
-## Perintah pengembangan
+| Variabel | Wajib | Keterangan |
+| --- | --- | --- |
+| `DATABASE_URL` | Ya | Koneksi PostgreSQL |
+| `DATABASE_URL_UNPOOLED` | Tidak | Koneksi langsung untuk seed bila `DATABASE_URL` memakai pooler |
+| `BETTER_AUTH_URL` | Ya | Alamat aplikasi, misalnya `http://localhost:3000` |
+| `BETTER_AUTH_SECRET` | Ya | Nilai acak minimal 32 karakter |
+| `S3_*` | Tidak | Object storage. Belum dipakai oleh modul mana pun |
 
-```powershell
-npm run lint
-npm run typecheck
-npm run build
-npm run db:generate
-npm run db:migrate
-npm run db:studio
+Buat secret dengan `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Jangan commit `.env.local`.
+
+### Data demo
+
+`npm run db:seed` membuat dua proyek (`PRJ-TEST-01` dan `PRJ-TEST-02`), satu akun untuk setiap peran, dan data semua modul. Kata sandi akun diminta saat perintah berjalan. Perintah ini aman diulang karena data yang sudah ada tidak diubah, dan menolak berjalan dengan `NODE_ENV=production`.
+
+| Peran | Email |
+| --- | --- |
+| Management | `management@estima.test` |
+| Project Manager | `manager@estima.test` |
+| Project Control | `projectcontrol@estima.test` |
+| Supervisor | `supervisor@estima.test` |
+| Inspector | `inspector@estima.test` |
+| Warehouse | `warehouse@estima.test` |
+| Planner (peran lama) | `planner@estima.test` |
+| Viewer (peran lama) | `viewer@estima.test` |
+
+| Opsi | Fungsi |
+| --- | --- |
+| `ESTIMA_SEED_PASSWORD` | Mengisi kata sandi tanpa prompt (12 sampai 128 karakter) |
+| `ESTIMA_SEED_PROJECT` | Hanya mengisi satu kode proyek |
+| `npm run db:seed -- --dry-run` | Mencoba seluruh proses lalu membatalkannya |
+
+Tanggal data demo mengikuti hari seed dijalankan. Untuk demo, gunakan basis data baru agar jadwal dan status overdue tetap masuk akal.
+
+## Perintah
+
+| Perintah | Fungsi |
+| --- | --- |
+| `npm run dev` | Server pengembangan |
+| `npm run build`, `npm start` | Build dan server produksi |
+| `npm run typecheck`, `npm run lint` | Pemeriksaan tipe dan gaya kode |
+| `npm run db:generate` | Membuat migrasi dari perubahan `src/server/db/schema.ts` |
+| `npm run db:migrate` | Menjalankan migrasi |
+| `npm run db:studio` | Melihat isi basis data |
+
+## Pengujian
+
+Unit test tidak memerlukan basis data. Setiap kelompok memiliki perintah sendiri: `test:audit`, `test:project`, `test:progress`, `test:insulation`, `test:quality`, `test:punchlist`, `test:materials`, `test:reports`, `test:excel`, dan `test:dashboard`.
+
+Tes browser memerlukan basis data yang sudah dimigrasi. `test:smoke` dan `test:blackbox` juga memerlukan data demo dan kata sandinya.
+
+```bash
+npm run test:auth
+ESTIMA_SEED_PASSWORD=<kata sandi seed> npm run test:smoke
+ESTIMA_SEED_PASSWORD=<kata sandi seed> npm run test:blackbox
 ```
 
-`/api/health` memeriksa liveness aplikasi, bukan koneksi database/storage.
-Auth menggunakan Better Auth dengan pendaftaran publik dinonaktifkan.
-UI login, logout, proteksi workspace, dan bootstrap admin tersedia.
-Panduan alur dan batasan fitur: [Authentication](docs/auth.md).
-Modul bisnis belum diimplementasikan. Detail struktur: [architecture](docs/architecture.md).
+Di PowerShell, isi dahulu dengan `$env:ESTIMA_SEED_PASSWORD="..."`.
 
-## Catatan paket desain awal
+- Browser bawaan adalah Microsoft Edge. Gunakan `PLAYWRIGHT_CHANNEL=chrome` untuk Google Chrome.
+- `test:blackbox` membuat akun melalui administrator `admin@estima.test`. Sesuaikan dengan `ESTIMA_ADMIN_EMAIL` dan `ESTIMA_ADMIN_PASSWORD` bila berbeda.
+- `test:blackbox` mengubah data. Jangan jalankan pada basis data yang dipakai bersama.
 
-File contents:
+## Desain
 
-1. `DESIGN.md`
-   - Global ESTIMA design system
-   - Visual language
-   - Navigation
-   - Status colors
-   - Tables
-   - Forms
-   - Responsive behavior
-   - Module-specific UI rules
-
-2. `STITCH_MASTER_PROMPT.md`
-   - Overall product context
-   - User roles
-   - Core features
-   - Main navigation
-   - MVP screen priority
-
-3. `STITCH_SCREEN_PROMPTS.md`
-   - 20 individual screen prompts
-   - Recommended order
-   - Prototype linking suggestions
-
-## Recommended Workflow
-
-1. Create a new Stitch project.
-2. Add/import `DESIGN.md` if supported in your Stitch workflow.
-3. Start with the Master Prompt.
-4. Generate the Global App Shell.
-5. Generate Dashboard.
-6. Generate screens sequentially using `STITCH_SCREEN_PROMPTS.md`.
-7. For each next screen, explicitly tell Stitch to preserve the same design system.
-8. Link the screens into the prototype flow.
-9. Review consistency before moving to Next.js implementation.
-
-## MVP Design Priority
-
-Start with:
-
-- Login
-- App Shell
-- Dashboard
-- Projects
-- Scaffolding
-- Insulation
-- Planning & Progress
-- Daily Report
-- Manpower
-- Material
-- QA/QC
-- Punch
-- Reports
-- Administration
-
-Do not prioritize HSE, Commercial, Documents, or Client Portal detail screens until the core MVP UI is stable.
+Desain sistem ada di [DESIGN.md](DESIGN.md) dan [Figma APP UI UX](https://www.figma.com/design/4oFPFJCJ4i7F2KJjYjMT8u/APP-UI-UX?node-id=1-26).

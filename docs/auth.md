@@ -51,10 +51,12 @@ they do not submit requests or claim that a reset email has been sent.
 
 - Email delivery and expiring password-reset links.
 - Company identity provider for SAML/SSO; second-factor enrollment and recovery.
-- Admin user management, role editor and project-assignment screens.
 - Deployment-specific proxy configuration and HTTPS verification.
 
 ## Verification
+
+User accounts, project roles and memberships are managed at `/administration`.
+Module pages also check the project role and module toggles; see `docs/architecture.md`.
 
 `npm run test:auth` runs browser/UI and auth API checks against a local Next server.
 The suite creates isolated temporary users, never a default administrator, and removes
