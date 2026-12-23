@@ -1,11 +1,12 @@
-// Development seeder: fills one project with realistic data for every ESTIMA module and
+// Development seeder: fills two demo projects with realistic data for every ESTIMA module and
 // creates one test account per project role. Safe to run repeatedly: existing rows (matched by
 // their per-project code, user email or membership) are left untouched.
 //
 //   npm run db:seed
 //
 // Optional env vars:
-//   ESTIMA_SEED_PROJECT   project code to fill (default PRJ-TEST-01; created if it does not exist)
+//   ESTIMA_SEED_PROJECT   fill only this project code (default: PRJ-TEST-01 and the smaller PRJ-TEST-02;
+//                         a project that does not exist yet is created)
 //   ESTIMA_SEED_PASSWORD  password for the test accounts (12–128 chars; prompted if unset)
 //
 // Pass --dry-run to run everything inside a transaction that is rolled back.
@@ -15,6 +16,7 @@ import { Writable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { hashPassword } from "better-auth/crypto";
+import { seedProgress } from "./seed-progress.mjs";
 
 config({ path: ".env.local", quiet: true });
 config({ quiet: true });
@@ -22,7 +24,16 @@ const connectionString = process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABA
 if (!connectionString) throw new Error("Set DATABASE_URL in .env.local first.");
 if (process.env.NODE_ENV === "production") throw new Error("Refusing to seed with NODE_ENV=production.");
 
-const PROJECT_CODE = (process.env.ESTIMA_SEED_PROJECT ?? "PRJ-TEST-01").trim();
+const DEMO_PROJECTS = [
+  { code: "PRJ-TEST-01", name: "Shutdown Maintenance CDU & HTU", client: "PT Kilang Nusantara Contoh", location: "Cilegon, Banten", contract: "CTR-2026-014", rates: { manpowerHourlyRate: 45000, materialDefaultUnitRate: 85000 }, small: false },
+  // Tarif sengaja kosong supaya rekap biaya menampilkan "Belum tersedia".
+  { code: "PRJ-TEST-02", name: "Revamp Insulasi HTU Fase 2", client: "PT Petrokimia Contoh", location: "Gresik, Jawa Timur", contract: "CTR-2026-021", rates: { manpowerHourlyRate: null, materialDefaultUnitRate: null }, small: true },
+];
+const ONLY_PROJECT = process.env.ESTIMA_SEED_PROJECT?.trim();
+const TARGETS = ONLY_PROJECT
+  ? [DEMO_PROJECTS.find((p) => p.code === ONLY_PROJECT) ?? { ...DEMO_PROJECTS[0], code: ONLY_PROJECT, name: "Seeded Test Project" }]
+  : DEMO_PROJECTS;
+const DAYS_BEFORE_TODAY = 46;
 const EMAIL_DOMAIN = "estima.test";
 const DRY_RUN = process.argv.includes("--dry-run");
 class DryRun extends Error {}
@@ -74,7 +85,7 @@ const TEST_USERS = [
 ];
 
 // ---------- row builders (snake_case columns) ----------
-function buildRows(projectId, actorId, start) {
+function buildRows(projectId, actorId, start, today) {
   const base = { project_id: projectId, created_by: actorId };
   const rows = {};
 
@@ -82,7 +93,8 @@ function buildRows(projectId, actorId, start) {
   rows.scaffolds = Array.from({ length: 24 }, (_, i) => {
     const status = scaffoldStatuses[i % scaffoldStatuses.length];
     const inspected = ["inspected", "ready_for_use", "modification", "re_inspection", "dismantling"].includes(status);
-    const last = inspected ? addDays(start, int(0, 20)) : null;
+    // Siklus 7 hari: sebagian besar inspeksi masih berlaku, beberapa sengaja overdue.
+    const last = inspected ? addDays(today, -int(1, 9)) : null;
     return {
       ...base,
       scaffold_code: `SCF-${pad(i + 1)}`,
@@ -109,20 +121,27 @@ function buildRows(projectId, actorId, start) {
   rows.insulation_works = Array.from({ length: 30 }, (_, i) => {
     const status = insStatuses[i % insStatuses.length];
     const type = pick(["hot", "hot", "hot", "cold", "cryogenic", "acoustic", "personnel_protection"]);
-    const unit = pick(["m2", "m2", "m", "pcs"]);
+    const kind = pick(["piping", "piping", "vessel", "process_package", "storage_tank"]);
+    const size = pick([4, 6, 8, 10, 12]);
+    const od = { 4: 100, 6: 150, 8: 200, 10: 250, 12: 300 }[size];
+    const line = { piping: `${size}"-P-${int(1000, 1999)}-A1`, vessel: `V-${int(100, 399)}`, process_package: `E-${int(100, 399)}`, storage_tank: `T-${int(10, 99)}` }[kind];
     return {
       ...base,
       work_code: `INS-${pad(i + 1)}`,
       area: pick(AREAS),
       work_package: pick(WORK_PACKAGES.filter((w) => w.includes("INS") || w.includes("CLD"))),
-      equipment_or_line: pick([`${int(6, 24)}"-P-${int(1000, 1999)}-A1`, `E-${int(100, 399)}`, `V-${int(100, 399)}`, `T-${int(10, 99)}`]),
+      equipment_or_line: line,
       insulation_type: type,
       material: type === "cold" || type === "cryogenic" ? pick(["PIR Foam", "Cellular Glass"]) : pick(["Rockwool", "Calcium Silicate", "Ceramic Fiber"]),
       thickness_mm: pick([25, 40, 50, 75, 100]),
       cladding_type: pick(["Aluminium 0.7 mm", "SS 304 0.5 mm", "Galvanized 0.5 mm"]),
-      dimension: unit === "m" ? `Ø ${pick([4, 6, 8, 10, 12])}"` : null,
+      equipment_category: kind,
+      pipe_size_inch: kind === "piping" ? `${size}"` : null,
+      pipe_od_mm: kind === "piping" ? od : null,
+      dimension: kind === "piping" ? `Ø ${size}"` : null,
       quantity: round(5 + rand() * 250),
-      unit,
+      unit: kind === "piping" ? "m" : "m2",
+      unit_rate: pick([395000, 425000, 540000, 690000]),
       status,
       progress_percent: insProgress[status],
       notes: null,
@@ -256,7 +275,7 @@ function buildRows(projectId, actorId, start) {
       priority: pick(["critical", "high", "medium", "medium", "low"]),
       description: pick(["Cladding penyok di elbow", "Insulasi terbuka di flange", "Sealant retak", "Tag scaffold hilang", "Banding kendor", "Weather jacket belum terpasang"]),
       pic_name: person(),
-      due_date: addDays(start, int(-5, 30)),
+      due_date: addDays(today, int(-4, 14)),
       corrective_action: status === "open" ? null : "Ganti / perbaiki item dan foto dokumentasi.",
       status,
     };
@@ -356,26 +375,14 @@ try {
   if (password.length < 12 || password.length > 128) throw new Error("Password must be 12–128 characters.");
   const passwordHash = await hashPassword(password);
 
+  const today = new Date().toISOString().slice(0, 10);
   const summary = await sql.begin(async (tx) => {
     const [admin] = await tx`SELECT id FROM users WHERE system_role = 'admin' ORDER BY created_at LIMIT 1`;
     if (!admin) throw new Error("No administrator found. Run `node scripts/create-admin.mjs` first.");
 
-    let [project] = await tx`SELECT id, start_date FROM projects WHERE code = ${PROJECT_CODE}`;
-    if (!project) {
-      const id = randomUUID();
-      const startDate = new Date().toISOString().slice(0, 10);
-      [project] = await tx`
-        INSERT INTO projects (id, code, name, client, location, start_date, end_date, status, configuration)
-        VALUES (${id}, ${PROJECT_CODE}, 'Seeded Test Project', 'PT Client Contoh', 'Cilegon, Banten', ${startDate}, ${addDays(startDate, 90)}, 'active', ${tx.json({ template: "scaffolding_insulation", defaultUnit: "m2" })})
-        RETURNING id, start_date`;
-      await tx`INSERT INTO project_members (project_id, user_id, role) VALUES (${id}, ${admin.id}, 'manager') ON CONFLICT DO NOTHING`;
-      await tx`INSERT INTO audit_logs (id, project_id, actor_id, action, entity_type, entity_id, metadata)
-        VALUES (${randomUUID()}, ${id}, ${admin.id}, 'project.created', 'project', ${id}, ${tx.json({ summary: `Seeder membuat proyek [${PROJECT_CODE}]`, source: "seed" })})`;
-    }
-    const start = project.start_date ?? new Date().toISOString().slice(0, 10);
-
     // Test accounts, one per project role.
     const users = [];
+    const usersByRole = {};
     for (const [role, name] of TEST_USERS) {
       const email = `${role.replace("_", "")}@${EMAIL_DOMAIN}`;
       let [u] = await tx`SELECT id FROM users WHERE email = ${email}`;
@@ -385,31 +392,58 @@ try {
         await tx`INSERT INTO accounts (id, account_id, provider_id, user_id, password) VALUES (${randomUUID()}, ${id}, 'credential', ${id}, ${passwordHash})`;
         u = { id };
       }
-      await tx`INSERT INTO project_members (project_id, user_id, role) VALUES (${project.id}, ${u.id}, ${role}) ON CONFLICT DO NOTHING`;
+      usersByRole[role] = u.id;
       users.push({ role, email });
     }
 
-    // Module data.
-    const rows = buildRows(project.id, admin.id, start);
     const counts = {};
-    for (const [table, list] of Object.entries(rows)) {
-      const withIds = list.map((r) => ({ id: randomUUID(), ...r }));
-      const inserted = await tx`
-        INSERT INTO ${tx(table)} ${tx(withIds)}
-        ON CONFLICT (project_id, ${tx(UNIQUE_COLUMNS[table])}) DO NOTHING
-        RETURNING id`;
-      counts[table] = inserted.length;
-    }
+    for (const target of TARGETS) {
+      let [project] = await tx`SELECT id, start_date FROM projects WHERE code = ${target.code}`;
+      if (!project) {
+        const id = randomUUID();
+        const startDate = addDays(today, -DAYS_BEFORE_TODAY);
+        const configuration = { template: "scaffolding_insulation", defaultUnit: "m2", scaffoldInspectionCycleDays: 7, contractNumber: target.contract, costBasis: target.rates };
+        // Proyek kecil diberi waktu lebih awal supaya proyek utama menjadi proyek aktif default.
+        const createdAt = new Date(Date.now() - (target.small ? 60_000 : 0));
+        [project] = await tx`
+          INSERT INTO projects (id, code, name, client, location, start_date, end_date, status, configuration, created_at)
+          VALUES (${id}, ${target.code}, ${target.name}, ${target.client}, ${target.location}, ${startDate}, ${addDays(startDate, 120)}, 'active', ${tx.json(configuration)}, ${createdAt})
+          RETURNING id, start_date`;
+        await tx`INSERT INTO project_members (project_id, user_id, role) VALUES (${id}, ${admin.id}, 'manager') ON CONFLICT DO NOTHING`;
+        await tx`INSERT INTO audit_logs (id, project_id, actor_id, action, entity_type, entity_id, metadata)
+          VALUES (${randomUUID()}, ${id}, ${admin.id}, 'project.created', 'project', ${id}, ${tx.json({ summary: `Seeder membuat proyek [${target.code}]`, source: "seed" })})`;
+      }
+      const start = project.start_date ?? today;
+      for (const [role] of TEST_USERS) {
+        await tx`INSERT INTO project_members (project_id, user_id, role) VALUES (${project.id}, ${usersByRole[role]}, ${role}) ON CONFLICT DO NOTHING`;
+      }
 
-    await tx`INSERT INTO audit_logs (id, project_id, actor_id, action, entity_type, entity_id, metadata)
-      VALUES (${randomUUID()}, ${project.id}, ${admin.id}, 'seed.applied', 'project', ${project.id},
-        ${tx.json({ summary: `Seeder mengisi data uji untuk [${PROJECT_CODE}]`, source: "seed", inserted: counts })})`;
+      // Module data. The smaller project only takes the first rows of each register.
+      const projectCounts = {};
+      for (const [table, all] of Object.entries(buildRows(project.id, admin.id, start, today))) {
+        const list = target.small ? all.slice(0, 8) : all;
+        const withIds = list.map((r) => ({ id: randomUUID(), ...r }));
+        const inserted = await tx`
+          INSERT INTO ${tx(table)} ${tx(withIds)}
+          ON CONFLICT (project_id, ${tx(UNIQUE_COLUMNS[table])}) DO NOTHING
+          RETURNING id`;
+        projectCounts[table] = inserted.length;
+      }
+      Object.assign(projectCounts, await seedProgress(tx, { projectId: project.id, adminId: admin.id, usersByRole, start, today, small: target.small }));
+      counts[target.code] = projectCounts;
+
+      await tx`INSERT INTO audit_logs (id, project_id, actor_id, action, entity_type, entity_id, metadata)
+        VALUES (${randomUUID()}, ${project.id}, ${admin.id}, 'seed.applied', 'project', ${project.id},
+          ${tx.json({ summary: `Seeder mengisi data uji untuk [${target.code}]`, source: "seed", inserted: projectCounts })})`;
+    }
     if (DRY_RUN) throw Object.assign(new DryRun(), { result: { users, counts } });
     return { users, counts };
   }).catch((e) => { if (e instanceof DryRun) return e.result; throw e; });
 
-  console.log(DRY_RUN ? `Dry run for ${PROJECT_CODE} (rolled back, nothing saved).` : `Seeded project ${PROJECT_CODE}.`);
-  console.table(summary.counts);
+  const codes = TARGETS.map((t) => t.code).join(", ");
+  console.log(DRY_RUN ? `Dry run for ${codes} (rolled back, nothing saved).` : `Seeded ${codes}.`);
+  const tables = Object.keys(Object.values(summary.counts)[0]);
+  console.table(Object.fromEntries(tables.map((t) => [t, Object.fromEntries(TARGETS.map(({ code }) => [code, summary.counts[code][t]]))])));
   console.log("Test accounts (all share the password you entered):");
   console.table(summary.users);
 } catch (error) {
