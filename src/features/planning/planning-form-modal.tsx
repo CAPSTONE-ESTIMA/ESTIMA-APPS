@@ -273,6 +273,7 @@ export function PlanningFormModal({
                   className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs focus:border-blue-600 focus:outline-none"
                   {...register("actualFinish")}
                 />
+                {errors.actualFinish && <p className="mt-1 text-xs text-red-600">{errors.actualFinish.message}</p>}
               </div>
             </div>
           </div>

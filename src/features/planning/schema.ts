@@ -85,6 +85,22 @@ export const planningInputSchema = z.object({
   actualProgress: z.number().int().min(0).max(100),
   status: z.enum(planningStatusValues),
   constraints: z.string().trim().max(500).optional().or(z.literal("")),
+}).superRefine((value, ctx) => {
+  // Tanggal ISO (YYYY-MM-DD) bisa dibandingkan sebagai teks.
+  if (value.plannedStart && value.plannedFinish && value.plannedFinish < value.plannedStart) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["plannedFinish"],
+      message: "Planned finish tidak boleh lebih awal dari planned start.",
+    });
+  }
+  if (value.actualStart && value.actualFinish && value.actualFinish < value.actualStart) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["actualFinish"],
+      message: "Actual finish tidak boleh lebih awal dari actual start.",
+    });
+  }
 });
 
 export type PlanningInput = z.infer<typeof planningInputSchema>;
