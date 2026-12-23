@@ -12,7 +12,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { CostBasis, ProjectSummary } from "@/features/project/schema";
-import { calcScaffoldVolume, type ScaffoldItem } from "@/features/scaffolding/schema";
+import {
+  SCAFFOLD_STATUS_META,
+  SCAFFOLD_TAG_META,
+  calcScaffoldVolume,
+  type ScaffoldItem,
+} from "@/features/scaffolding/schema";
 import type { InsulationWorkItem } from "@/features/insulation/schema";
 import type { PlanningActivityItem } from "@/features/planning/schema";
 import type { DailyReportItem } from "@/features/daily-reports/schema";
@@ -281,7 +286,7 @@ export function ReportsView({
           scaffolds.map((s) => [
             s.scaffoldCode, s.area, s.location, s.scaffoldType, s.loadClass,
             s.lengthM, s.widthM, s.heightM, calcScaffoldVolume(s.lengthM, s.widthM, s.heightM),
-            s.tagStatus, s.status, s.lastInspectionDate ?? "", s.nextInspectionDate ?? "",
+            SCAFFOLD_TAG_META[s.tagStatus].shortLabel, SCAFFOLD_STATUS_META[s.status].label, s.lastInspectionDate ?? "", s.nextInspectionDate ?? "",
           ])
         ),
     },

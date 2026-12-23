@@ -12,6 +12,7 @@ import {
   type ProjectInput,
   type ProjectStatus,
 } from "@/features/project/schema";
+import { clampInspectionCycle, inspectionCycleError } from "@/lib/inspection-cycle";
 
 export async function findProjectsForUser(userId: string) {
   return getDb()
@@ -93,6 +94,12 @@ export async function findMembersOfProject(projectId: string) {
 }
 
 export async function createProjectWithOwner(userId: string, input: ProjectInput) {
+  const configuration = getDefaultProjectConfig();
+  configuration.scaffoldInspectionCycleDays = clampInspectionCycle(
+    configuration.scaffoldInspectionCycleDays,
+    input.startDate,
+    input.endDate
+  );
   const normalizedCode = input.code.trim().toUpperCase();
   const normalizedLocation = input.location?.trim() || null;
 
@@ -107,7 +114,7 @@ export async function createProjectWithOwner(userId: string, input: ProjectInput
         startDate: input.startDate?.trim() || null,
         endDate: input.endDate?.trim() || null,
         status: input.status,
-        configuration: getDefaultProjectConfig(),
+        configuration,
       })
       .returning();
 
@@ -148,9 +155,17 @@ export async function updateProjectRecord(projectId: string, actorId: string, in
       .select()
       .from(projects)
       .where(eq(projects.id, projectId))
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!existing) throw new Error("Project not found");
+
+    const cycleError = inspectionCycleError(
+      normalizeProjectConfig(existing.configuration).scaffoldInspectionCycleDays,
+      input.startDate,
+      input.endDate
+    );
+    if (cycleError) throw new Error(`${cycleError} Ubah siklus di Konfigurasi Proyek terlebih dahulu.`);
 
     const [updated] = await tx
       .update(projects)
@@ -238,12 +253,25 @@ export async function updateProjectConfigurationRecord(
 ) {
   return getDb().transaction(async (tx) => {
     const [existing] = await tx
-      .select({ configuration: projects.configuration, code: projects.code })
+      .select({
+        configuration: projects.configuration,
+        code: projects.code,
+        startDate: projects.startDate,
+        endDate: projects.endDate,
+      })
       .from(projects)
       .where(eq(projects.id, projectId))
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!existing) throw new Error("Project not found");
+
+    const cycleError = inspectionCycleError(
+      configuration.scaffoldInspectionCycleDays,
+      existing.startDate,
+      existing.endDate
+    );
+    if (cycleError) throw new Error(cycleError);
 
     const [updated] = await tx
       .update(projects)

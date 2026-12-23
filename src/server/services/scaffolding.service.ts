@@ -36,6 +36,15 @@ export async function listProjectScaffolds(projectId: string): Promise<ScaffoldI
   }));
 }
 
+/** Peta Scaffold ID → ScaffTag, supaya QA/QC dan Punch List menampilkan tag yang sama dengan register. */
+export async function listProjectScaffoldTags(
+  projectId: string
+): Promise<Record<string, ScaffoldTagStatus>> {
+  await requireProjectAccess(projectId);
+  const rows = await listScaffoldsByProject(projectId);
+  return Object.fromEntries(rows.map((row) => [row.scaffoldCode.toUpperCase(), row.tagStatus]));
+}
+
 export async function createScaffold(projectId: string, rawInput: ScaffoldInput) {
   const { session } = await requireProjectAccess(projectId, [...WRITE_ROLES]);
   const parsed = scaffoldInputSchema.parse(rawInput);

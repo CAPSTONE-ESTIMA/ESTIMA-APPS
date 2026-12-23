@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ScaffoldTagStatus } from "@/features/scaffolding/schema";
 
 export const wbsNodeTypeValues = ["area", "work_package", "discipline"] as const;
 export type WbsNodeType = (typeof wbsNodeTypeValues)[number];
@@ -172,6 +173,8 @@ export interface LinkedFieldRecord {
   code: string;
   label: string;
   status: string;
+  /** ScaffTag saat ini; `null` untuk item insulasi. */
+  tagStatus: ScaffoldTagStatus | null;
   progressPercent: number | null;
 }
 

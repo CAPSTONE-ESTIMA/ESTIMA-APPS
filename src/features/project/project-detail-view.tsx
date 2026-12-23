@@ -43,6 +43,7 @@ import {
   type ProjectDetail,
   type ProjectTemplate,
 } from "./schema";
+import { inspectionCycleError, projectDurationDays } from "@/lib/inspection-cycle";
 import { selectActiveProjectAction, updateProjectConfigAction } from "./actions";
 import { projectDetailHref } from "./project-key";
 import { ProjectFormModal } from "./project-form-modal";
@@ -163,6 +164,14 @@ export function ProjectDetailView({
       router.refresh();
     });
   }
+
+  const durationDays = projectDurationDays(project.startDate, project.endDate);
+  const maxCycleDays = Math.min(30, durationDays ?? 30);
+  const cycleError = inspectionCycleError(
+    config.scaffoldInspectionCycleDays,
+    project.startDate,
+    project.endDate
+  );
 
   function handleSaveConfig(e: React.FormEvent) {
     e.preventDefault();
@@ -368,7 +377,9 @@ export function ProjectDetailView({
                     id="cfg-cycle"
                     type="number"
                     min="1"
-                    max="30"
+                    max={maxCycleDays}
+                    aria-describedby="cfg-cycle-hint"
+                    aria-invalid={cycleError !== null}
                     disabled={!canManage || isPending}
                     value={config.scaffoldInspectionCycleDays}
                     onChange={(e) =>
@@ -381,6 +392,15 @@ export function ProjectDetailView({
                   />
                 </div>
               </div>
+              <p
+                id="cfg-cycle-hint"
+                className={cn("mt-2 text-xs", cycleError ? "font-medium text-red-700" : "text-muted-foreground")}
+              >
+                {cycleError ??
+                  (durationDays === null
+                    ? "Siklus inspeksi 1 sampai 30 hari. Isi tanggal mulai dan selesai proyek agar dibatasi durasi proyek."
+                    : `Siklus inspeksi 1 sampai ${maxCycleDays} hari (durasi proyek ${durationDays} hari).`)}
+              </p>
             </div>
 
             <div>

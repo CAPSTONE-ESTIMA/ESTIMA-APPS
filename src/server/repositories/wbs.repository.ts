@@ -501,6 +501,7 @@ export async function listFieldLinksByProject(projectId: string) {
         area: scaffolds.area,
         location: scaffolds.location,
         status: scaffolds.status,
+        tagStatus: scaffolds.tagStatus,
       })
       .from(scaffolds)
       .where(and(eq(scaffolds.projectId, projectId), isNotNull(scaffolds.workItemId)))

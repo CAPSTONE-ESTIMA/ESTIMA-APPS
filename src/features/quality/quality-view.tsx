@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ScaffoldReference, type ScaffoldTagMap } from "@/features/scaffolding/scaffold-reference";
 import { cn } from "@/lib/utils";
 import { computeQaPassRate, summarizeClientApproval, summarizeQaByDiscipline } from "@/lib/qa-metrics";
 import type { ProjectSummary } from "@/features/project/schema";
@@ -36,6 +37,7 @@ interface QualityViewProps {
   activeProject: ProjectSummary | null;
   records: QaInspectionItem[];
   currentUserName: string;
+  scaffoldTags: ScaffoldTagMap;
 }
 
 const TYPE_FILTERS: { value: "all" | QaRecordType; label: string }[] = [
@@ -48,6 +50,7 @@ export function QualityView({
   activeProject,
   records,
   currentUserName,
+  scaffoldTags,
 }: QualityViewProps) {
   const router = useRouter();
   const [search, setSearch] = useState("");
@@ -474,7 +477,7 @@ export function QualityView({
                           </span>
                         </div>
                         <p className="mt-1.5 font-mono text-[11px] text-muted-foreground">
-                          Ref: {item.referenceCode}
+                          <ScaffoldReference code={item.referenceCode} tags={scaffoldTags} />
                         </p>
                       </td>
 

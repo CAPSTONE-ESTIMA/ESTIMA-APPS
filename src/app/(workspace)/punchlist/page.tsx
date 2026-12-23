@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
 import { listProjectPunchAssignees, listProjectPunchItems } from "@/server/services/punchlist.service";
+import { listProjectScaffoldTags } from "@/server/services/scaffolding.service";
 import { PunchlistView } from "@/features/punchlist/punchlist-view";
 
 export const metadata: Metadata = {
@@ -14,11 +15,21 @@ export default async function PunchlistPage() {
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
-  const [items, assignees] = activeProject
-    ? await Promise.all([listProjectPunchItems(activeProject.id), listProjectPunchAssignees(activeProject.id)])
-    : [[], []];
+  const [items, assignees, scaffoldTags] = activeProject
+    ? await Promise.all([
+        listProjectPunchItems(activeProject.id),
+        listProjectPunchAssignees(activeProject.id),
+        listProjectScaffoldTags(activeProject.id),
+      ])
+    : [[], [], {}];
 
   return (
-    <PunchlistView activeProject={activeProject} items={items} assignees={assignees} currentUserId={session.user.id} />
+    <PunchlistView
+      activeProject={activeProject}
+      items={items}
+      assignees={assignees}
+      currentUserId={session.user.id}
+      scaffoldTags={scaffoldTags}
+    />
   );
 }

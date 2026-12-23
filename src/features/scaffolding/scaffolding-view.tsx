@@ -22,6 +22,7 @@ import type { WorkItemOption } from "@/features/wbs/schema";
 import {
   SCAFFOLD_STATUS_META,
   SCAFFOLD_TAG_META,
+  scaffoldTagValues,
   calcScaffoldVolume,
   getInspectionOverdueDays,
   isScaffoldInspectionOverdue,
@@ -44,10 +45,7 @@ interface ScaffoldingViewProps {
 
 const TAG_FILTERS: { value: "all" | ScaffoldTagStatus; label: string }[] = [
   { value: "all", label: "Semua Tag" },
-  { value: "green", label: "Green (Ready)" },
-  { value: "yellow", label: "Yellow (Erect/Mod)" },
-  { value: "red", label: "Red (Hold/Insp)" },
-  { value: "none", label: "Closed / None" },
+  ...scaffoldTagValues.map((value) => ({ value, label: SCAFFOLD_TAG_META[value].shortLabel })),
 ];
 
 export function ScaffoldingView({
@@ -218,8 +216,8 @@ export function ScaffoldingView({
 
         <section className="rounded-md border border-emerald-200 bg-white p-5">
           <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-emerald-700">
-            <span className="size-2 rounded-full bg-emerald-500" />
-            Green Tag (Ready)
+            <span className={cn("size-2 rounded-full", SCAFFOLD_TAG_META.green.dotClass)} />
+            {SCAFFOLD_TAG_META.green.label}
           </h2>
           <p className="mt-3 font-mono text-3xl font-semibold text-emerald-700">{stats.green}</p>
           <p className="mt-2 text-xs text-muted-foreground">Aman &amp; siap digunakan pekerja</p>
@@ -227,8 +225,8 @@ export function ScaffoldingView({
 
         <section className="rounded-md border border-amber-200 bg-white p-5">
           <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-amber-800">
-            <span className="size-2 rounded-full bg-amber-500" />
-            Yellow Tag (Erect / Mod)
+            <span className={cn("size-2 rounded-full", SCAFFOLD_TAG_META.yellow.dotClass)} />
+            {SCAFFOLD_TAG_META.yellow.label}
           </h2>
           <p className="mt-3 font-mono text-3xl font-semibold text-amber-700">{stats.yellow}</p>
           <p className="mt-2 text-xs text-muted-foreground">Sedang perakitan atau modifikasi</p>
@@ -236,8 +234,8 @@ export function ScaffoldingView({
 
         <section className="rounded-md border border-red-200 bg-white p-5">
           <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-red-700">
-            <span className="size-2 rounded-full bg-red-500" />
-            Red Tag / Pending Insp
+            <span className={cn("size-2 rounded-full", SCAFFOLD_TAG_META.red.dotClass)} />
+            {SCAFFOLD_TAG_META.red.label}
           </h2>
           <p className="mt-3 font-mono text-3xl font-semibold text-red-700">{stats.red}</p>
           <p className="mt-2 text-xs text-muted-foreground">
@@ -341,7 +339,7 @@ export function ScaffoldingView({
           </div>
           <h2 className="text-base font-semibold">Belum ada unit scaffolding di proyek ini</h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-            Mulai catat permintaan scaffolding pertama untuk memantau volume, status ScaffTag, dan jadwal inspeksi 7 harian.
+            Mulai catat permintaan scaffolding pertama untuk memantau volume, status ScaffTag, dan jadwal inspeksi setiap {inspectionCycleDays} hari.
           </p>
           {canWrite && (
             <Button

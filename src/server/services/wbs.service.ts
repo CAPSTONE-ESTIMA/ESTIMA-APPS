@@ -124,6 +124,7 @@ export async function listProjectFieldLinks(projectId: string): Promise<LinkedFi
       code: row.code,
       label: `${row.area} — ${row.location}`,
       status: row.status,
+      tagStatus: row.tagStatus,
       progressPercent: null,
     })),
     ...insulationRows.map((row) => ({
@@ -133,6 +134,7 @@ export async function listProjectFieldLinks(projectId: string): Promise<LinkedFi
       code: row.code,
       label: row.equipmentOrLine,
       status: row.status,
+      tagStatus: null,
       progressPercent: row.progressPercent,
     })),
   ];

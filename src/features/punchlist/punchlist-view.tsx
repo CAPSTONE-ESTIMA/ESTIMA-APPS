@@ -16,6 +16,7 @@ import {
   BadgeCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ScaffoldReference, type ScaffoldTagMap } from "@/features/scaffolding/scaffold-reference";
 import { cn } from "@/lib/utils";
 import type { ProjectSummary } from "@/features/project/schema";
 import {
@@ -38,6 +39,7 @@ interface PunchlistViewProps {
   items: PunchItemRecord[];
   assignees: PunchAssigneeOption[];
   currentUserId: string;
+  scaffoldTags: ScaffoldTagMap;
 }
 
 const CAT_FILTERS: { value: "all" | PunchCategory; label: string }[] = [
@@ -47,7 +49,7 @@ const CAT_FILTERS: { value: "all" | PunchCategory; label: string }[] = [
   { value: "cat_c", label: "Cat C" },
 ];
 
-export function PunchlistView({ activeProject, items, assignees, currentUserId }: PunchlistViewProps) {
+export function PunchlistView({ activeProject, items, assignees, currentUserId, scaffoldTags }: PunchlistViewProps) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState<"all" | PunchCategory>("all");
@@ -443,7 +445,7 @@ export function PunchlistView({ activeProject, items, assignees, currentUserId }
                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                           <span className="font-semibold text-foreground">{item.area}</span>
                           <span>·</span>
-                          <span className="font-mono">Ref: {item.referenceCode}</span>
+                          <ScaffoldReference code={item.referenceCode} tags={scaffoldTags} />
                         </div>
                         <p className="mt-1 text-sm text-foreground">{item.description}</p>
                         {item.correctiveAction && (

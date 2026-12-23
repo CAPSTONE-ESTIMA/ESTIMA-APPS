@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Layers, Thermometer } from "lucide-react";
 import { SCAFFOLD_STATUS_META, type ScaffoldStatus } from "@/features/scaffolding/schema";
+import { ScaffTagBadge } from "@/features/scaffolding/scaff-tag-badge";
 import { INSULATION_STATUS_META, type InsulationStatus } from "@/features/insulation/schema";
 import type { LinkedFieldRecord } from "./schema";
 
@@ -42,6 +43,7 @@ export function LinkedFieldList({ records }: { records: LinkedFieldRecord[] }) {
                   · {statusLabel}
                   {r.progressPercent !== null && ` ${r.progressPercent}%`}
                 </span>
+                {r.tagStatus && <ScaffTagBadge tagStatus={r.tagStatus} className="px-1 py-0 text-[10px]" />}
               </Link>
             </li>
           );
