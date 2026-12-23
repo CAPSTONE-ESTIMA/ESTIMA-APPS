@@ -49,6 +49,7 @@ interface ReportsViewProps {
   weightBasis: "weight_factor" | "contract_qty";
   materialTransactions: MaterialTransactionItem[];
   canExportInsulationXlsx?: boolean;
+  canExportProgressXlsx?: boolean;
 }
 
 function SnapshotGroup({ title, children }: { title: string; children: React.ReactNode }) {
@@ -128,6 +129,7 @@ export function ReportsView({
   weightBasis,
   materialTransactions,
   canExportInsulationXlsx = false,
+  canExportProgressXlsx = false,
 }: ReportsViewProps) {
   if (!activeProject) {
     return (
@@ -574,6 +576,20 @@ export function ReportsView({
             variant="card"
           />
         </div>
+        {canExportProgressXlsx && (
+          <Link
+            href="/excel-integration/export"
+            className="mb-4 flex items-center justify-between gap-4 rounded-md border border-border bg-white p-5 hover:border-slate-400"
+          >
+            <span>
+              <span className="block font-semibold text-foreground">Laporan progress Work Item (.xlsx)</span>
+              <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                Template mingguan, bulanan, weighted, dan full workbook dengan kolom Approved dan Pending terpisah.
+              </span>
+            </span>
+            <ArrowUpRight className="size-4 shrink-0" />
+          </Link>
+        )}
         <div className="grid gap-4 md:grid-cols-2">
           {exportCatalog.map((rep) => (
             <section

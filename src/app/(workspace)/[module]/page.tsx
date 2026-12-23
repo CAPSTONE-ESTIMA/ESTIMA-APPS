@@ -102,6 +102,14 @@ export default async function ModulePage({
               {activeProject ? ` (${activeProject.code} — ${activeProject.name})` : ""}.
             </p>
 
+            {slug === "excel-integration" && (
+              <Button asChild size="sm" className="mt-4">
+                <Link href="/excel-integration/export">
+                  Buka Export Laporan <ArrowUpRight className="size-4" />
+                </Link>
+              </Button>
+            )}
+
             {scopeItems.length > 0 && (
               <div className="mt-5 border-t border-border pt-4">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
