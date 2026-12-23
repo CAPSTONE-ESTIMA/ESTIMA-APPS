@@ -30,7 +30,8 @@ import {
   canRequestMaterial,
 } from "@/lib/material-rules";
 
-const WRITE_ROLES = ["manager", "planner", "supervisor"] as const;
+/** Harus sama dengan `canWrite` di materials-view.tsx. */
+const WRITE_ROLES = ["manager", "project_control", "planner", "supervisor", "warehouse"] as const;
 
 export async function listProjectMaterials(projectId: string): Promise<MaterialItem[]> {
   await requireProjectAccess(projectId);
