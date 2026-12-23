@@ -1,172 +1,101 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight, FolderKanban } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
-import { listProjectScaffolds } from "@/server/services/scaffolding.service";
-import { listProjectInsulationWorks } from "@/server/services/insulation.service";
-import { listProjectPlanningActivities } from "@/server/services/planning.service";
-import { listProjectDailyReports } from "@/server/services/daily-report.service";
-import { listProjectManpower } from "@/server/services/manpower.service";
-import { listProjectMaterials } from "@/server/services/material.service";
-import { isMaterialLowStock } from "@/features/materials/schema";
-import { listProjectQaInspections } from "@/server/services/quality.service";
-import { listProjectPunchItems } from "@/server/services/punchlist.service";
-import { listProjectHseRecords } from "@/server/services/hse.service";
-import { listProjectCommercialItems } from "@/server/services/commercial.service";
-import { listProjectDocuments } from "@/server/services/document.service";
-import { calcScaffoldVolume } from "@/features/scaffolding/schema";
-import { DashboardModuleExplorer } from "@/features/dashboard/dashboard-module-explorer";
+import { getActiveProjectDashboard, getProjectKpis } from "@/server/services/dashboard.service";
+import { DashboardKpis, PortfolioTable } from "@/features/dashboard/dashboard-kpis";
+import { DashboardModules } from "@/features/dashboard/dashboard-modules";
+import { DashboardRefresh } from "@/features/dashboard/dashboard-refresh";
+import { summarizeKpis } from "@/lib/dashboard-kpi";
+import { cn } from "@/lib/utils";
 
-export default async function Dashboard() {
-  await requirePageSession();
-  const projects = await listMyProjects();
+export const metadata: Metadata = {
+  title: "Dashboard",
+};
+
+export default async function Dashboard({
+  searchParams,
+}: {
+  searchParams: Promise<{ scope?: string | string[] }>;
+}) {
+  const session = await requirePageSession();
+  const [{ scope }, projects] = await Promise.all([searchParams, listMyProjects()]);
+  const systemRole = (session.user as { systemRole?: string }).systemRole ?? "member";
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
-  const activeCount = projects.filter((p) => p.status === "active").length;
 
-  const [
-    scaffolds,
-    insulationItems,
-    planningItems,
-    dailyReports,
-    manpowerItems,
-    materialItems,
-    qaInspections,
-    punchItems,
-    hseRecords,
-    commercialItems,
-    projectDocuments,
-  ] = activeProject
-    ? await Promise.all([
-        listProjectScaffolds(activeProject.id),
-        listProjectInsulationWorks(activeProject.id),
-        listProjectPlanningActivities(activeProject.id),
-        listProjectDailyReports(activeProject.id),
-        listProjectManpower(activeProject.id),
-        listProjectMaterials(activeProject.id),
-        listProjectQaInspections(activeProject.id),
-        listProjectPunchItems(activeProject.id),
-        listProjectHseRecords(activeProject.id),
-        listProjectCommercialItems(activeProject.id),
-        listProjectDocuments(activeProject.id),
-      ])
-    : [[], [], [], [], [], [], [], [], [], [], []];
+  // Tampilan lintas proyek hanya untuk Management (dan admin), dan hanya proyek yang mereka ikuti.
+  const portfolio = projects.filter((p) => systemRole === "admin" || p.role === "management");
+  const canSeePortfolio = portfolio.length > 1;
+  const isPortfolio = canSeePortfolio && scope !== "project";
 
-  const greenScaffolds = scaffolds.filter((s) => s.tagStatus === "green").length;
-  const scaffoldVolume = Number(
-    scaffolds
-      .filter((s) => s.status !== "closed")
-      .reduce((sum, s) => sum + calcScaffoldVolume(s.lengthM, s.widthM, s.heightM), 0)
-      .toFixed(1)
-  );
-
-  const totalPlanWeight = planningItems.reduce((sum, a) => sum + a.weightPercent, 0);
-  const weightedActualProgress =
-    totalPlanWeight > 0
-      ? Number(
-          (
-            planningItems.reduce((sum, a) => sum + a.actualProgress * a.weightPercent, 0) /
-            totalPlanWeight
-          ).toFixed(1)
-        )
-      : insulationItems.length > 0
-      ? Math.round(
-          insulationItems.reduce((sum, item) => sum + item.progressPercent, 0) /
-            insulationItems.length
-        )
-      : null;
-
-  const totalManhours = Number(
-    (
-      dailyReports.reduce((sum, r) => sum + r.regularHours + r.overtimeHours, 0) +
-      manpowerItems.reduce((sum, m) => sum + m.regularHoursTotal + m.overtimeHoursTotal, 0)
-    ).toFixed(1)
-  );
-  const activePob = manpowerItems.filter((m) => m.status === "active").length;
-  const lowStockCount = materialItems.filter((m) => isMaterialLowStock(m)).length;
-
-  const pendingInspections =
-    scaffolds.filter(
-      (s) => s.status === "ready_for_inspection" || s.status === "re_inspection"
-    ).length +
-    insulationItems.filter((i) => i.status === "qc_inspection").length +
-    qaInspections.filter((q) => q.result === "pending" || q.result === "re_inspection").length;
+  const [active, portfolioKpis] = await Promise.all([
+    activeProject ? getActiveProjectDashboard(activeProject, systemRole) : null,
+    isPortfolio ? getProjectKpis(portfolio) : [],
+  ]);
+  const totals = summarizeKpis(isPortfolio ? portfolioKpis : active ? [active.kpi] : []);
+  const updatedAt = new Date().toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  });
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-          Project overview
-        </p>
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Pantau progres, sumber daya, material, dan tinjau isi seluruh modul dalam satu workspace.
-        </p>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <section className="rounded-md border bg-white p-5">
-          <h2 className="text-sm text-muted-foreground">Proyek aktif</h2>
-          <p className="mt-4 font-mono text-3xl font-semibold">
-            {projects.length > 0 ? activeCount : "—"}
-          </p>
-          <p className="mt-3 text-xs text-muted-foreground">
-            {projects.length > 0 ? `Dari total ${projects.length} proyek terdaftar` : "Belum ada data proyek"}
-          </p>
-        </section>
-
-        <section className="rounded-md border bg-white p-5">
-          <h2 className="text-sm text-muted-foreground">Actual progress</h2>
-          <p className="mt-4 font-mono text-3xl font-semibold">
-            {weightedActualProgress !== null ? `${weightedActualProgress}%` : "—"}
-          </p>
-          <p className="mt-3 text-xs text-muted-foreground">
-            {planningItems.length > 0
-              ? `Weighted dari ${planningItems.length} aktivitas schedule`
-              : insulationItems.length > 0
-              ? `Rata-rata ${insulationItems.length} item insulasi`
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Dashboard</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {isPortfolio
+              ? `Lintas ${portfolio.length} proyek`
               : activeProject
-              ? "Belum ada data schedule / insulasi"
-              : "Belum ada data proyek"}
+              ? `${activeProject.code}, ${activeProject.name}`
+              : "Belum ada proyek"}
           </p>
-        </section>
-
-        <section className="rounded-md border bg-white p-5">
-          <h2 className="text-sm text-muted-foreground">Manhour &amp; POB</h2>
-          <p className="mt-4 font-mono text-3xl font-semibold">
-            {activeProject ? totalManhours.toLocaleString("id-ID") : "—"}
-          </p>
-          <p className="mt-3 text-xs text-muted-foreground">
-            {activeProject
-              ? `${activePob} personel aktif · ${dailyReports.length} daily reports`
-              : "Belum ada data proyek"}
-          </p>
-        </section>
-
-        <section className="rounded-md border bg-white p-5">
-          <h2 className="text-sm text-muted-foreground">Pending inspection &amp; Alerts</h2>
-          <p className="mt-4 font-mono text-3xl font-semibold">
-            {activeProject ? pendingInspections : "—"}
-          </p>
-          <p className="mt-3 text-xs text-muted-foreground">
-            {activeProject
-              ? `Scaff Ready: ${greenScaffolds}/${scaffolds.length} (${scaffoldVolume} m³) · Low Stock: ${lowStockCount}`
-              : "Belum ada data proyek"}
-          </p>
-        </section>
+        </div>
+        <div className="flex flex-wrap items-center gap-4">
+          {canSeePortfolio && (
+            <nav className="flex rounded-md border bg-white p-0.5 text-sm" aria-label="Cakupan Dashboard">
+              {[
+                { href: "/dashboard", label: "Semua proyek", current: isPortfolio },
+                { href: "/dashboard?scope=project", label: "Proyek aktif", current: !isPortfolio },
+              ].map((tab) => (
+                <Link
+                  key={tab.href}
+                  href={tab.href}
+                  aria-current={tab.current ? "page" : undefined}
+                  className={cn(
+                    "rounded px-3 py-1.5",
+                    tab.current ? "bg-primary font-medium text-primary-foreground" : "text-slate-600 hover:bg-slate-50"
+                  )}
+                >
+                  {tab.label}
+                </Link>
+              ))}
+            </nav>
+          )}
+          <DashboardRefresh updatedAt={updatedAt} />
+        </div>
       </div>
 
-      {/* Onboarding banner only when no project exists yet */}
-      {!activeProject && (
+      {activeProject ? (
+        <DashboardKpis
+          totals={totals}
+          activeProjects={projects.filter((p) => p.status === "active").length}
+          totalProjects={projects.length}
+          isPortfolio={isPortfolio}
+        />
+      ) : (
         <section className="rounded-md border bg-white p-6 md:p-8">
           <div className="mb-4 flex size-11 items-center justify-center rounded-md bg-slate-100">
             <FolderKanban className="size-5" />
           </div>
           <h2 className="text-lg font-semibold">Mulai dari proyek pertama</h2>
           <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-            Tambahkan proyek pertama Anda untuk mulai mengaktifkan seluruh modul operasional.
+            Dashboard terisi setelah Anda memiliki proyek. Buat proyek baru, atau minta Project Manager menambahkan Anda
+            sebagai anggota.
           </p>
           <Button asChild className="mt-5">
             <Link href="/projects">
@@ -176,22 +105,11 @@ export default async function Dashboard() {
         </section>
       )}
 
-      {/* Interactive Module Content Filter Explorer */}
-      <DashboardModuleExplorer
-        projects={projects}
-        activeProject={activeProject}
-        scaffolds={scaffolds}
-        insulation={insulationItems}
-        planning={planningItems}
-        dailyReports={dailyReports}
-        manpower={manpowerItems}
-        materials={materialItems}
-        qaInspections={qaInspections}
-        punchItems={punchItems}
-        hseRecords={hseRecords}
-        commercialItems={commercialItems}
-        documents={projectDocuments}
-      />
+      {isPortfolio && <PortfolioTable rows={portfolioKpis} />}
+
+      {active && activeProject && (
+        <DashboardModules projectCode={activeProject.code} modules={active.modules} searchIndex={active.searchIndex} />
+      )}
     </div>
   );
 }

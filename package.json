@@ -24,7 +24,8 @@
     "test:punchlist": "node --experimental-strip-types --test tests/punchlist/*.test.mjs",
     "test:materials": "node --experimental-strip-types --test tests/materials/*.test.mjs",
     "test:reports": "node --experimental-strip-types --test tests/reports/*.test.mjs",
-    "test:excel": "node --experimental-strip-types --test tests/excel/*.test.mjs"
+    "test:excel": "node --experimental-strip-types --test tests/excel/*.test.mjs",
+    "test:dashboard": "node --experimental-strip-types --test tests/dashboard/*.test.mjs"
   },
   "engines": {
     "node": ">=22.0.0"
