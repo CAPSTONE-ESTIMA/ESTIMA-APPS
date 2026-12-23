@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { ModuleAccessDenied } from "@/components/layout/module-access-denied";
+import { canAccessModule } from "@/config/modules";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
 import {
@@ -13,10 +15,13 @@ export const metadata: Metadata = {
 };
 
 export default async function WbsPage() {
-  await requirePageSession();
+  const session = await requirePageSession();
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
+  if (activeProject && !canAccessModule("wbs", (session.user as { systemRole?: string }).systemRole ?? "member", activeProject.role)) {
+    return <ModuleAccessDenied slug="wbs" projectCode={activeProject.code} />;
+  }
 
   const [nodes, workItems, fieldLinks] = activeProject
     ? await Promise.all([

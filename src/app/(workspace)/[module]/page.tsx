@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowUpRight, Layers } from "lucide-react";
-import { modules } from "@/config/modules";
+import { ModuleAccessDenied } from "@/components/layout/module-access-denied";
+import { canAccessModule, modules } from "@/config/modules";
 import { Button } from "@/components/ui/button";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
@@ -57,7 +58,7 @@ export default async function ModulePage({
 }: {
   params: Promise<{ module: string }>;
 }) {
-  await requirePageSession();
+  const session = await requirePageSession();
   const { module: slug } = await params;
   const moduleInfo = modules.find((m) => m.slug === slug);
   if (!moduleInfo || IMPLEMENTED_SLUGS.has(slug)) notFound();
@@ -65,6 +66,9 @@ export default async function ModulePage({
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
+  if (activeProject && !canAccessModule(moduleInfo.slug, (session.user as { systemRole?: string }).systemRole ?? "member", activeProject.role)) {
+    return <ModuleAccessDenied slug={moduleInfo.slug} projectCode={activeProject.code} />;
+  }
   const scopeItems = MODULE_SCOPE_PREVIEW[slug] ?? [];
 
   return (

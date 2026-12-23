@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { ModuleAccessDenied } from "@/components/layout/module-access-denied";
+import { canAccessModule } from "@/config/modules";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
 import { listProjectPunchAssignees, listProjectPunchItems } from "@/server/services/punchlist.service";
@@ -14,6 +16,9 @@ export default async function PunchlistPage() {
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
+  if (activeProject && !canAccessModule("punchlist", (session.user as { systemRole?: string }).systemRole ?? "member", activeProject.role)) {
+    return <ModuleAccessDenied slug="punchlist" projectCode={activeProject.code} />;
+  }
 
   const [items, assignees, scaffoldTags] = activeProject
     ? await Promise.all([

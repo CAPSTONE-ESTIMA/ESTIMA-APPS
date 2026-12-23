@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { ModuleAccessDenied } from "@/components/layout/module-access-denied";
+import { canAccessModule } from "@/config/modules";
 import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
 import { listAuditTrail } from "@/server/services/audit.service";
@@ -15,6 +17,9 @@ export default async function ExcelExportPage() {
   const projects = await listMyProjects();
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
+  if (activeProject && !canAccessModule("excel-integration", (session.user as { systemRole?: string }).systemRole ?? "member", activeProject.role)) {
+    return <ModuleAccessDenied slug="excel-integration" projectCode={activeProject.code} />;
+  }
   const canExport = canExportProgressReport(
     activeProject?.role,
     (session.user as { systemRole?: string }).systemRole
