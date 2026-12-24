@@ -833,3 +833,33 @@ export const manpowerTimesheets = pgTable(
     index("manpower_timesheets_project_date_idx").on(t.projectId, t.workDate),
   ]
 );
+
+/**
+ * Excel Import Profiles (UC-15 / SCRUM-71):
+ * Configurable column mapping profiles per project, strictly decoupled from
+ * project calculation rules (`projects.configuration.calculationRule`).
+ */
+export const excelImportProfiles = pgTable(
+  "excel_import_profiles",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    version: text("version").notNull().default("v1.0"),
+    sheetName: text("sheet_name").notNull().default("Progress"),
+    headerRow: integer("header_row").notNull().default(1),
+    dataStartRow: integer("data_start_row").notNull().default(2),
+    dateFormat: text("date_format").notNull().default("YYYY-MM-DD"),
+    columnMapping: jsonb("column_mapping").$type<Record<string, string>>().notNull().default({}),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("excel_profiles_project_name_uq").on(t.projectId, t.name, t.version),
+  ]
+);

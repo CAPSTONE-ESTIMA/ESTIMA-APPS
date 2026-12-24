@@ -10,6 +10,7 @@ const IMPLEMENTED_SLUGS = new Set([
   "dashboard",
   "projects",
   "wbs",
+  "excel-integration",
   "scaffolding",
   "insulation",
   "planning",
