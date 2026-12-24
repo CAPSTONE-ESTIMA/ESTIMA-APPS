@@ -141,6 +141,13 @@
       "when": 1797698000000,
       "tag": "0020_manpower_timesheets",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797950000000,
+      "tag": "0021_excel_import_profiles",
+      "breakpoints": true
     }
   ]
 }
