@@ -29,7 +29,7 @@ export async function createExcelProfileRecord(
         headerRow: input.headerRow,
         dataStartRow: input.dataStartRow,
         dateFormat: input.dateFormat,
-        columnMapping: input.columnMapping,
+        columnMapping: { ...input.columnMapping, layout: input.layout },
         createdBy: actorId,
       })
       .returning();
@@ -84,7 +84,7 @@ export async function updateExcelProfileRecord(
         headerRow: input.headerRow,
         dataStartRow: input.dataStartRow,
         dateFormat: input.dateFormat,
-        columnMapping: input.columnMapping,
+        columnMapping: { ...input.columnMapping, layout: input.layout },
         updatedAt: new Date(),
       })
       .where(

@@ -93,9 +93,22 @@ Pihak yang memutuskan mengikuti konfigurasi proyek, yaitu Project Control atau P
 
 ![Antrian review](img/pc-review.png)
 
+### Mengatur mapping Excel per proyek
+
+Setiap proyek memiliki Import Profile sendiri, sehingga format Excel yang berbeda tidak memerlukan perubahan kode.
+
+1. Buka **Excel Integration**, lalu pilih tab **Profiles Mapping**.
+2. Pilih **Baca File** dan unggah contoh file dari client. Pilih sheet, lalu klik nomor baris yang berisi judul kolom.
+3. Isi setiap field dengan judul kolom atau posisinya. `[K]` berarti kolom K, `[A6]` berarti satu sel tetap, dan `[B]+[C]` berarti gabungan dua kolom.
+4. Untuk sheet per periode, gunakan `*` pada Sheet Name, misalnya `WP-*`.
+5. Atur baris yang dibaca dan format kode. Kode hasil mapping harus sama dengan Item Code di WBS.
+6. Simpan profil, lalu uji di tab **Import Staging**. Data produksi tidak berubah pada tahap ini.
+
+Proyek yang kode, nama, atau client-nya memuat kata "Shell" dapat memakai tombol **Pasang Preset Project Shell**. Preset ini membaca sheet mingguan `WP-n` dan mengubah nomor item 7 menjadi `INS-007`.
+
 ### Mengekspor laporan progress
 
-1. Buka **Excel Integration**, lalu pilih **Buka Export Laporan**.
+1. Buka **Excel Integration**, lalu pilih **Export Laporan**.
 2. Pilih templat dan periode.
 3. Pilih **Export .xlsx**.
 

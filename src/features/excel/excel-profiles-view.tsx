@@ -22,13 +22,19 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { describeColumns, type InspectedWorkbook } from "@/lib/excel-staging";
 import { cn } from "@/lib/utils";
 import type { ProjectConfiguration, ProjectSummary } from "@/features/project/schema";
 import {
   EXCEL_DATE_FORMAT_OPTIONS,
+  DEFAULT_EXCEL_LAYOUT,
   PROJECT_SHELL_REFERENCE_PROFILE,
+  STANDARD_TEMPLATE_PROFILE,
+  isShellProject,
   type ExcelColumnMapping,
   type ExcelImportProfileItem,
+  type ExcelLayout,
+  type ParsedExcelImportProfileInput,
 } from "./schema";
 import {
   createExcelProfileAction,
@@ -36,6 +42,7 @@ import {
   deleteExcelProfileAction,
   updateExcelProfileAction,
 } from "./actions";
+import { ExcelFileInspector } from "./excel-file-inspector";
 import { ExcelStagingPanel } from "./excel-staging-panel";
 
 interface ExcelProfilesViewProps {
@@ -77,8 +84,10 @@ export function ExcelProfilesView({
   const [dataStartRow, setDataStartRow] = useState("2");
   const [dateFormat, setDateFormat] = useState<string>("YYYY-MM-DD");
   const [columnMapping, setColumnMapping] = useState<ExcelColumnMapping>({
-    ...PROJECT_SHELL_REFERENCE_PROFILE.columnMapping,
+    ...STANDARD_TEMPLATE_PROFILE.columnMapping,
   });
+  const [layout, setLayout] = useState<ExcelLayout>({ ...DEFAULT_EXCEL_LAYOUT });
+  const [inspected, setInspected] = useState<InspectedWorkbook | null>(null);
 
   const [search, setSearch] = useState("");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
@@ -134,28 +143,30 @@ export function ExcelProfilesView({
     );
   }
 
+  const isShell = isShellProject(activeProject);
+  const inspectedSheet = inspected?.sheets.find((s) => s.name === sheetName) ?? null;
+  const columnOptions = inspectedSheet ? describeColumns(inspectedSheet.rows, Number(headerRow) || 1) : [];
   const canWrite = ["manager", "project_control", "planner"].includes(activeProject.role);
+
+  function fillForm(profile: ParsedExcelImportProfileInput) {
+    setName(profile.name);
+    setVersion(profile.version);
+    setSheetName(profile.sheetName);
+    setHeaderRow(String(profile.headerRow));
+    setDataStartRow(String(profile.dataStartRow));
+    setDateFormat(profile.dateFormat);
+    setColumnMapping({ ...profile.columnMapping });
+    setLayout({ ...profile.layout });
+  }
 
   function resetForm() {
     setEditingId(null);
-    setName("");
-    setVersion("v1.0");
-    setSheetName("Progress");
-    setHeaderRow("1");
-    setDataStartRow("2");
-    setDateFormat("YYYY-MM-DD");
-    setColumnMapping({ ...PROJECT_SHELL_REFERENCE_PROFILE.columnMapping });
+    fillForm({ ...STANDARD_TEMPLATE_PROFILE, name: "" });
   }
 
   function loadProjectShellPresetToForm() {
     setEditingId(null);
-    setName(PROJECT_SHELL_REFERENCE_PROFILE.name);
-    setVersion(PROJECT_SHELL_REFERENCE_PROFILE.version);
-    setSheetName(PROJECT_SHELL_REFERENCE_PROFILE.sheetName);
-    setHeaderRow(String(PROJECT_SHELL_REFERENCE_PROFILE.headerRow));
-    setDataStartRow(String(PROJECT_SHELL_REFERENCE_PROFILE.dataStartRow));
-    setDateFormat(PROJECT_SHELL_REFERENCE_PROFILE.dateFormat);
-    setColumnMapping({ ...PROJECT_SHELL_REFERENCE_PROFILE.columnMapping });
+    fillForm(PROJECT_SHELL_REFERENCE_PROFILE);
     setFeedback({
       type: "success",
       text: "Preset referensi Project Shell dimuat ke form. Sesuaikan jika perlu lalu simpan.",
@@ -181,25 +192,13 @@ export function ExcelProfilesView({
 
   function startEdit(profile: ExcelImportProfileItem) {
     setEditingId(profile.id);
-    setName(profile.name);
-    setVersion(profile.version);
-    setSheetName(profile.sheetName);
-    setHeaderRow(String(profile.headerRow));
-    setDataStartRow(String(profile.dataStartRow));
-    setDateFormat(profile.dateFormat);
-    setColumnMapping({ ...profile.columnMapping });
+    fillForm(profile);
     setFeedback(null);
   }
 
   function duplicateAsNew(profile: ExcelImportProfileItem) {
     setEditingId(null);
-    setName(profile.name);
-    setVersion(`${profile.version}-copy`);
-    setSheetName(profile.sheetName);
-    setHeaderRow(String(profile.headerRow));
-    setDataStartRow(String(profile.dataStartRow));
-    setDateFormat(profile.dateFormat);
-    setColumnMapping({ ...profile.columnMapping });
+    fillForm({ ...profile, version: `${profile.version}-copy` });
     setFeedback({
       type: "success",
       text: `Salinan profil "${profile.name}" dimuat sebagai versi baru.`,
@@ -223,6 +222,7 @@ export function ExcelProfilesView({
       dataStartRow: Number(dataStartRow) || 2,
       dateFormat,
       columnMapping,
+      layout,
     };
 
     startTransition(async () => {
@@ -296,7 +296,7 @@ export function ExcelProfilesView({
             </strong>
             {!canWrite && <span className="ml-1 text-slate-400">· Read-Only</span>}
           </span>
-          {canWrite && !hasShellPresetSaved && (
+          {canWrite && isShell && !hasShellPresetSaved && (
             <Button size="sm" onClick={handleQuickCreateShellPreset} disabled={isPending}>
               {isPending ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -337,13 +337,13 @@ export function ExcelProfilesView({
           <SlidersHorizontal className="size-3.5" />
           Profiles Mapping ({profiles.length})
         </button>
-        <span
-          title="Akan diaktifkan pada SCRUM-73 / berikutnya"
-          className="inline-flex cursor-not-allowed items-center gap-2 rounded-md border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-400"
+        <Link
+          href="/excel-integration/export"
+          className="inline-flex items-center gap-2 rounded-md border border-border bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50"
         >
           <Layers className="size-3.5" />
-          Export Workbook (SCRUM-73)
-        </span>
+          Export Laporan
+        </Link>
       </div>
 
       {/* Decoupling Guarantee Banner: Mapping vs Calculation Rule */}
@@ -422,7 +422,7 @@ export function ExcelProfilesView({
                 </h2>
               </div>
               <div className="flex items-center gap-2">
-                {!editingId && (
+                {!editingId && isShell && (
                   <button
                     type="button"
                     onClick={loadProjectShellPresetToForm}
@@ -447,6 +447,19 @@ export function ExcelProfilesView({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
+              <ExcelFileInspector
+                inspected={inspected}
+                sheetName={sheetName}
+                headerRow={Number(headerRow) || 1}
+                dataStartRow={Number(dataStartRow) || 2}
+                disabled={isPending}
+                onInspected={setInspected}
+                onPickSheet={setSheetName}
+                onPickHeaderRow={(row) => {
+                  setHeaderRow(String(row));
+                  if ((Number(dataStartRow) || 0) <= row) setDataStartRow(String(row + 1));
+                }}
+              />
               <div className="grid grid-cols-[1fr_100px] gap-2.5">
                 <div>
                   <label
@@ -504,6 +517,9 @@ export function ExcelProfilesView({
                     placeholder="Progress"
                     className="h-9 w-full rounded-md border border-slate-300 bg-slate-50 px-3 font-mono text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Pakai * untuk sheet per periode, misalnya WP-*
+                  </p>
                 </div>
                 <div>
                   <label
@@ -572,8 +588,20 @@ export function ExcelProfilesView({
               {/* 8 Canonical Column Mapping Fields */}
               <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-3.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-700">
-                  Pemetaan Nama Kolom Excel (8 Field Kanonik)
+                  Pemetaan Kolom Excel (8 Field Kanonik)
                 </p>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  Isi dengan judul kolom, atau posisinya: <code className="font-mono">[K]</code> untuk kolom K,{" "}
+                  <code className="font-mono">[A6]</code> untuk satu sel tetap,{" "}
+                  <code className="font-mono">[B]+[C]</code> untuk gabungan. Kosongkan jika tidak ada.
+                </p>
+                <datalist id="excel-column-options">
+                  {columnOptions.map((column) => (
+                    <option key={column.ref} value={column.ref}>
+                      {column.label}
+                    </option>
+                  ))}
+                </datalist>
                 <div className="grid grid-cols-2 gap-2.5">
                   {MAPPING_FIELD_META.map((field) => (
                     <div key={field.key}>
@@ -587,6 +615,7 @@ export function ExcelProfilesView({
                       <input
                         id={`map-${field.key}`}
                         type="text"
+                        list="excel-column-options"
                         required={field.required}
                         disabled={isPending}
                         value={columnMapping[field.key]}
@@ -597,6 +626,69 @@ export function ExcelProfilesView({
                     </div>
                   ))}
                 </div>
+              </div>
+
+              <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-700">Aturan Baris &amp; Kode</p>
+                <label className="flex items-start gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    disabled={isPending}
+                    checked={layout.itemRows === "numeric_code"}
+                    onChange={(e) => setLayout((prev) => ({ ...prev, itemRows: e.target.checked ? "numeric_code" : "all" }))}
+                  />
+                  Hanya baca baris bernomor urut (judul seksi dan subtotal dilewati)
+                </label>
+                <label className="flex items-start gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    disabled={isPending}
+                    checked={layout.skipZeroQty}
+                    onChange={(e) => setLayout((prev) => ({ ...prev, skipZeroQty: e.target.checked }))}
+                  />
+                  Lewati item dengan Qty Done kosong atau 0
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="layout-prefix" className="mb-1 block text-[11px] font-medium text-slate-600">
+                      Awalan Kode
+                    </label>
+                    <input
+                      id="layout-prefix"
+                      type="text"
+                      maxLength={20}
+                      disabled={isPending}
+                      value={layout.codePrefix}
+                      onChange={(e) => setLayout((prev) => ({ ...prev, codePrefix: e.target.value }))}
+                      placeholder="INS-"
+                      className="h-8 w-full rounded border border-slate-300 bg-white px-2.5 font-mono text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="layout-pad" className="mb-1 block text-[11px] font-medium text-slate-600">
+                      Jumlah Digit Nomor
+                    </label>
+                    <input
+                      id="layout-pad"
+                      type="number"
+                      min={0}
+                      max={8}
+                      disabled={isPending}
+                      value={layout.codePadLength}
+                      onChange={(e) => setLayout((prev) => ({ ...prev, codePadLength: Number(e.target.value) || 0 }))}
+                      className="h-8 w-full rounded border border-slate-300 bg-white px-2.5 font-mono text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Nomor 7 di Excel dicocokkan dengan Item Code{" "}
+                  <code className="font-mono font-semibold text-foreground">
+                    {layout.codePrefix + "7".padStart(layout.codePadLength, "0")}
+                  </code>{" "}
+                  di WBS.
+                </p>
               </div>
 
               <Button type="submit" disabled={isPending} className="w-full">
@@ -615,7 +707,8 @@ export function ExcelProfilesView({
 
         {/* Right Column: Reference Preset Card + Saved Profiles List */}
         <div className="min-w-0 space-y-4">
-          {/* Reference Preset Showcase */}
+          {/* Preset hanya ditawarkan pada proyek Shell; proyek lain memakai profilnya sendiri. */}
+          {isShell && (
           <section className="rounded-md border border-slate-200 bg-white p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -655,6 +748,7 @@ export function ExcelProfilesView({
               )}
             </div>
           </section>
+          )}
 
           {/* Search Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-white p-4">
@@ -684,7 +778,9 @@ export function ExcelProfilesView({
               </h3>
               <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
                 {canWrite
-                  ? "Klik 'Pasang Preset Project Shell' atau buat profil mapping baru di form sebelah kiri."
+                  ? isShell
+                    ? "Klik 'Pasang Preset Project Shell' atau buat profil mapping baru di form sebelah kiri."
+                    : "Buat profil di form sebelah kiri. Unggah file contoh dari client supaya kolomnya tinggal dipilih."
                   : "Project Control atau Project Manager belum membuat profil mapping kolom Excel untuk proyek ini."}
               </p>
             </section>
@@ -696,8 +792,7 @@ export function ExcelProfilesView({
             <div className="space-y-3">
               {filteredProfiles.map((profile) => {
                 const isShellRef =
-                  profile.name.toLowerCase() ===
-                  PROJECT_SHELL_REFERENCE_PROFILE.name.toLowerCase();
+                  isShell && profile.name.toLowerCase() === PROJECT_SHELL_REFERENCE_PROFILE.name.toLowerCase();
 
                 return (
                   <article

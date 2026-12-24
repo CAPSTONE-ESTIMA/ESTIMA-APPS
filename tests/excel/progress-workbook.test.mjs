@@ -9,7 +9,7 @@ const load = (file) => import(pathToFileURL(path.join(repoRoot, "src", "lib", fi
 const { itemPeriodQuantities, isProgressReportTemplate } = await load("progress-report.ts");
 const { buildProgressWorkbook } = await load("progress-workbook.ts");
 const { computeCanonicalProgress } = await load("progress-engine.ts");
-const { buildSampleRows, buildSampleWorkbook, PROJECT_SHELL_PRESET } = await load("progress-sample-workbook.ts");
+const { buildSampleRows, buildSampleWorkbook, STANDARD_TEMPLATE } = await load("progress-sample-workbook.ts");
 
 const entry = (workItemId, entryDate, qtyThisPeriod, status = "approved") => ({
   workItemId, entryDate, qtyThisPeriod, status, periodLabel: "W01-2026",
@@ -95,7 +95,7 @@ test("template names are validated", () => {
   assert.ok(!isProgressReportTemplate("yearly"));
 });
 
-test("sample workbook only has importable rows in the Project Shell layout", async () => {
+test("sample workbook only has importable rows in the standard template layout", async () => {
   const base = { equipmentOrTag: null, description: "Item", uom: "m2", status: "active" };
   const rows = buildSampleRows(
     [
@@ -111,8 +111,8 @@ test("sample workbook only has importable rows in the Project Shell layout", asy
 
   const reread = new ExcelJS.Workbook();
   await reread.xlsx.load(await buildSampleWorkbook("P", rows).xlsx.writeBuffer());
-  const ws = reread.getWorksheet(PROJECT_SHELL_PRESET.sheetName);
-  assert.deepEqual(ws.getRow(PROJECT_SHELL_PRESET.headerRow).values.slice(1), Object.values(PROJECT_SHELL_PRESET.columns));
-  assert.equal(ws.getRow(PROJECT_SHELL_PRESET.dataStartRow).getCell(1).value, "OK");
-  assert.equal(ws.getRow(PROJECT_SHELL_PRESET.dataStartRow).getCell(7).value, "2026-12-23");
+  const ws = reread.getWorksheet(STANDARD_TEMPLATE.sheetName);
+  assert.deepEqual(ws.getRow(STANDARD_TEMPLATE.headerRow).values.slice(1), Object.values(STANDARD_TEMPLATE.columns));
+  assert.equal(ws.getRow(STANDARD_TEMPLATE.dataStartRow).getCell(1).value, "OK");
+  assert.equal(ws.getRow(STANDARD_TEMPLATE.dataStartRow).getCell(7).value, "2026-12-23");
 });

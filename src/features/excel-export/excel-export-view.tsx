@@ -227,7 +227,7 @@ export function ExcelExportView({ activeProject, canExport, workItemCount, histo
               <h2 className="font-semibold">Contoh workbook import</h2>
             </div>
             <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">
-              File .xlsx berisi Work Item proyek {activeProject.code} dengan kolom preset Project Shell. Pakai file ini untuk
+              File .xlsx berisi Work Item proyek {activeProject.code} dengan kolom Template Standar ESTIMA. Pakai file ini untuk
               mencoba import tanpa menyusun template sendiri.
             </p>
           </div>

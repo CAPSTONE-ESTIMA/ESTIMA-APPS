@@ -13,6 +13,29 @@ export const excelColumnMappingSchema = z.object({
 
 export type ExcelColumnMapping = z.infer<typeof excelColumnMappingSchema>;
 
+/**
+ * Aturan tata letak untuk sheet client yang bukan tabel datar. Disimpan di dalam jsonb
+ * `column_mapping` (key `layout`), jadi tidak memerlukan kolom baru.
+ */
+export const excelLayoutSchema = z.object({
+  /** `numeric_code`: hanya baris bernomor urut yang dianggap item; judul seksi dan subtotal dilewati. */
+  itemRows: z.enum(["all", "numeric_code"]).default("all"),
+  /** Lewati item yang tidak punya progress pada periode ini. */
+  skipZeroQty: z.boolean().default(false),
+  /** Awalan dan jumlah digit untuk menyamakan nomor di Excel dengan Item Code di WBS (7 -> INS-007). */
+  codePrefix: z.string().trim().max(20, "Awalan kode maksimal 20 karakter.").default(""),
+  codePadLength: z.coerce.number().int().min(0).max(8, "Jumlah digit kode maksimal 8.").default(0),
+});
+
+export type ExcelLayout = z.output<typeof excelLayoutSchema>;
+
+export const DEFAULT_EXCEL_LAYOUT: ExcelLayout = {
+  itemRows: "all",
+  skipZeroQty: false,
+  codePrefix: "",
+  codePadLength: 0,
+};
+
 export const EXCEL_DATE_FORMAT_OPTIONS = [
   "YYYY-MM-DD",
   "DD/MM/YYYY",
@@ -29,6 +52,7 @@ export const excelImportProfileInputSchema = z
     dataStartRow: z.coerce.number().int().min(2, "Data start row minimal baris 2.").max(100),
     dateFormat: z.string().trim().min(4, "Format tanggal wajib diisi.").max(30).default("YYYY-MM-DD"),
     columnMapping: excelColumnMappingSchema,
+    layout: excelLayoutSchema.default(DEFAULT_EXCEL_LAYOUT),
   })
   .refine((data) => data.dataStartRow > data.headerRow, {
     message: "Baris mulai data (dataStartRow) harus lebih besar dari baris header (headerRow).",
@@ -38,13 +62,9 @@ export const excelImportProfileInputSchema = z
 export type ExcelImportProfileInput = z.input<typeof excelImportProfileInputSchema>;
 export type ParsedExcelImportProfileInput = z.output<typeof excelImportProfileInputSchema>;
 
-/**
- * Reference Template #1 from Proposal Subbab 3.3.4 (Project Shell).
- * Treated strictly as a configurable profile, never a hardcoded universal format,
- * and completely decoupled from project calculation rules.
- */
-export const PROJECT_SHELL_REFERENCE_PROFILE: ParsedExcelImportProfileInput = {
-  name: "Project Shell — Progress Reference",
+/** Template datar bawaan ESTIMA, sama dengan "Contoh workbook import" di halaman Export. */
+export const STANDARD_TEMPLATE_PROFILE: ParsedExcelImportProfileInput = {
+  name: "Template Standar ESTIMA",
   version: "v1.0",
   sheetName: "Progress",
   headerRow: 1,
@@ -60,7 +80,45 @@ export const PROJECT_SHELL_REFERENCE_PROFILE: ParsedExcelImportProfileInput = {
     date: "Date",
     remarks: "Remarks",
   },
+  layout: DEFAULT_EXCEL_LAYOUT,
 };
+
+/**
+ * Reference Template #1 (Project Shell), mengikuti sheet mingguan WP-n pada workbook
+ * "Quantity Progress Sheet Insulation". Hanya ditawarkan untuk proyek Shell; proyek lain
+ * membuat profilnya sendiri dari halaman Excel Integration.
+ *
+ * Judul "QTY" muncul empat kali di sheet itu, jadi kolom dirujuk dengan hurufnya.
+ */
+export const PROJECT_SHELL_REFERENCE_PROFILE: ParsedExcelImportProfileInput = {
+  name: "Project Shell — Progress Insulation",
+  version: "v2.0",
+  sheetName: "WP-*",
+  headerRow: 9,
+  dataStartRow: 12,
+  dateFormat: "YYYY-MM-DD",
+  columnMapping: {
+    workItemCode: "[A]",
+    equipmentOrTag: "",
+    description: "[B]+[C]",
+    contractQty: "[E]",
+    qtyDone: "[K]",
+    uom: "[D]",
+    date: "[A6]",
+    remarks: "[Q]",
+  },
+  layout: {
+    itemRows: "numeric_code",
+    skipZeroQty: true,
+    codePrefix: "INS-",
+    codePadLength: 3,
+  },
+};
+
+/** Preset Shell hanya berlaku untuk proyek yang kode, nama, atau client-nya memuat kata "Shell". */
+export function isShellProject(project: { code: string; name: string; client: string }): boolean {
+  return /\bshell\b/i.test(`${project.code} ${project.name} ${project.client}`.replace(/[_-]/g, " "));
+}
 
 export interface ExcelImportProfileItem {
   id: string;
@@ -72,6 +130,7 @@ export interface ExcelImportProfileItem {
   dataStartRow: number;
   dateFormat: string;
   columnMapping: ExcelColumnMapping;
+  layout: ExcelLayout;
   createdAt: string;
   updatedAt: string;
 }
@@ -79,7 +138,14 @@ export interface ExcelImportProfileItem {
 export function normalizeColumnMapping(raw: unknown): ExcelColumnMapping {
   const parsed = excelColumnMappingSchema.safeParse(raw);
   if (parsed.success) return parsed.data;
-  return { ...PROJECT_SHELL_REFERENCE_PROFILE.columnMapping };
+  return { ...STANDARD_TEMPLATE_PROFILE.columnMapping };
+}
+
+/** Profil lama belum punya `layout`; perlakukan sebagai tabel datar. */
+export function normalizeExcelLayout(rawMapping: unknown): ExcelLayout {
+  const raw = (rawMapping as { layout?: unknown } | null)?.layout;
+  const parsed = excelLayoutSchema.safeParse(raw ?? {});
+  return parsed.success ? parsed.data : { ...DEFAULT_EXCEL_LAYOUT };
 }
 
 /**
@@ -88,6 +154,8 @@ export function normalizeColumnMapping(raw: unknown): ExcelColumnMapping {
  */
 export interface ExcelStagedCanonicalRow {
   rowNumber: number;
+  /** Judul seksi terdekat di atas baris ini, misalnya "PIPING". */
+  section: string;
   workItemCode: string;
   equipmentOrTag: string;
   description: string;
@@ -106,6 +174,11 @@ export interface ExcelStagingResult {
   checksumSha256: string;
   sheetUsed: string;
   availableSheets: string[];
+  /** Sheet yang cocok dengan profil, misalnya WP-41 s.d. WP-44 untuk pola "WP-*". */
+  matchingSheets: string[];
   detectedHeaders: string[];
+  /** Field profil yang kolomnya tidak ditemukan pada baris header. */
+  missingFields: (keyof ExcelColumnMapping)[];
+  skippedRows: { nonItem: number; zeroQty: number };
   rows: ExcelStagedCanonicalRow[];
 }

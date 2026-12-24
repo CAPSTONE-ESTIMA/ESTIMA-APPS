@@ -854,7 +854,7 @@ export const excelImportProfiles = pgTable(
     headerRow: integer("header_row").notNull().default(1),
     dataStartRow: integer("data_start_row").notNull().default(2),
     dateFormat: text("date_format").notNull().default("YYYY-MM-DD"),
-    columnMapping: jsonb("column_mapping").$type<Record<string, string>>().notNull().default({}),
+    columnMapping: jsonb("column_mapping").$type<Record<string, unknown>>().notNull().default({}),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

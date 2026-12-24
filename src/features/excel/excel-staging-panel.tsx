@@ -20,6 +20,8 @@ import {
 } from "@/lib/excel-staging";
 import {
   PROJECT_SHELL_REFERENCE_PROFILE,
+  STANDARD_TEMPLATE_PROFILE,
+  isShellProject,
   type ExcelImportProfileItem,
   type ExcelStagingResult,
   type ParsedExcelImportProfileInput,
@@ -46,11 +48,14 @@ export function ExcelStagingPanel({
 }: ExcelStagingPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const isShell = isShellProject(activeProject);
   const [selectedProfileId, setSelectedProfileId] = useState<string>(
-    profiles[0]?.id ?? "preset-shell"
+    profiles[0]?.id ?? (isShell ? "preset-shell" : "preset-standard")
   );
   const [isReading, setIsReading] = useState(false);
   const [staging, setStaging] = useState<ExcelStagingResult | null>(null);
+  // File disimpan supaya pengguna bisa ganti sheet tanpa memilih file ulang.
+  const [stagedFile, setStagedFile] = useState<File | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
 
   const activeProfile: ParsedExcelImportProfileInput = useMemo(() => {
@@ -64,32 +69,41 @@ export function ExcelStagingPanel({
         dataStartRow: found.dataStartRow,
         dateFormat: found.dateFormat,
         columnMapping: found.columnMapping,
+        layout: found.layout,
       };
     }
-    return PROJECT_SHELL_REFERENCE_PROFILE;
+    return selectedProfileId === "preset-shell" ? PROJECT_SHELL_REFERENCE_PROFILE : STANDARD_TEMPLATE_PROFILE;
   }, [profiles, selectedProfileId]);
 
   const mappedColumnsSummary = useMemo(() => {
-    if (!staging) return { matched: 0, total: 8 };
-    const detectedSet = new Set(staging.detectedHeaders.map((h) => h.toLowerCase()));
-    const targetCols = Object.values(activeProfile.columnMapping);
-    const matched = targetCols.filter((c) => detectedSet.has(c.trim().toLowerCase())).length;
-    return { matched, total: targetCols.length };
+    const mapped = Object.values(activeProfile.columnMapping).filter((c) => c.trim()).length;
+    return { matched: mapped - (staging?.missingFields.length ?? 0), total: mapped };
   }, [staging, activeProfile]);
 
-  async function processSelectedFile(file: File | undefined) {
+  function changeProfile(id: string) {
+    setSelectedProfileId(id);
+    // Preview lama dibuat dengan mapping lain, jadi tidak boleh tetap tampil.
+    setStaging(null);
+    setStagedFile(null);
+    onFeedback(null);
+  }
+
+  async function processSelectedFile(file: File | undefined, sheetName?: string) {
     if (!file) return;
     onFeedback(null);
     setIsReading(true);
 
     try {
-      const result = await stageSpreadsheetFile(file, activeProfile);
+      const result = await stageSpreadsheetFile(file, activeProfile, sheetName);
       setStaging(result);
+      setStagedFile(file);
       onFeedback({
         type: "success",
-        text: `File "${result.fileName}" berhasil dipetakan ke area staging (${result.rows.length} baris, SHA-256 terhitung). Data produksi di database belum berubah.`,
+        text: `File "${result.fileName}" sheet ${result.sheetUsed} berhasil dipetakan ke area staging (${result.rows.length} baris, SHA-256 terhitung). Data produksi di database belum berubah.`,
       });
     } catch (err) {
+      setStaging(null);
+      setStagedFile(null);
       const msg = err instanceof Error ? err.message : "Gagal membaca file spreadsheet.";
       onFeedback({ type: "error", text: msg });
     } finally {
@@ -102,6 +116,7 @@ export function ExcelStagingPanel({
 
   function handleClearStaging() {
     setStaging(null);
+    setStagedFile(null);
     setCopiedHash(false);
     onFeedback(null);
   }
@@ -147,7 +162,7 @@ export function ExcelStagingPanel({
                 id="stg-profile"
                 value={selectedProfileId}
                 disabled={isReading}
-                onChange={(e) => setSelectedProfileId(e.target.value)}
+                onChange={(e) => changeProfile(e.target.value)}
                 className="h-9 w-full rounded-md border border-slate-300 bg-slate-50 px-2.5 text-sm text-foreground focus:border-blue-600 focus:bg-white focus:outline-none"
               >
                 {profiles.map((p) => (
@@ -155,9 +170,13 @@ export function ExcelStagingPanel({
                     {p.name} ({p.version}) — Sheet: {p.sheetName}
                   </option>
                 ))}
-                <option value="preset-shell">
-                  Preset Referensi: {PROJECT_SHELL_REFERENCE_PROFILE.name} (
-                  {PROJECT_SHELL_REFERENCE_PROFILE.version})
+                {isShell && (
+                  <option value="preset-shell">
+                    Preset: {PROJECT_SHELL_REFERENCE_PROFILE.name} ({PROJECT_SHELL_REFERENCE_PROFILE.version})
+                  </option>
+                )}
+                <option value="preset-standard">
+                  Preset: {STANDARD_TEMPLATE_PROFILE.name} ({STANDARD_TEMPLATE_PROFILE.version})
                 </option>
               </select>
               <p className="mt-1 font-mono text-[11px] text-muted-foreground">
@@ -270,7 +289,38 @@ export function ExcelStagingPanel({
                       Total baris staging:{" "}
                       <strong className="text-foreground">{staging.rows.length}</strong>
                     </p>
+                    {staging.skippedRows.nonItem + staging.skippedRows.zeroQty > 0 && (
+                      <p className="mt-0.5 text-xs text-muted-foreground" data-testid="staging-skipped">
+                        Dilewati: {staging.skippedRows.nonItem} baris judul/subtotal,{" "}
+                        {staging.skippedRows.zeroQty} item tanpa progress pada periode ini.
+                      </p>
+                    )}
+                    {staging.missingFields.length > 0 && (
+                      <p className="mt-0.5 text-xs text-amber-700">
+                        Kolom tidak ditemukan:{" "}
+                        {staging.missingFields.map((f) => activeProfile.columnMapping[f]).join(", ")}. Field ini
+                        dikosongkan.
+                      </p>
+                    )}
                   </div>
+
+                  {stagedFile && staging.matchingSheets.length > 1 && (
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                      Sheet periode
+                      <select
+                        value={staging.sheetUsed}
+                        disabled={isReading}
+                        onChange={(e) => processSelectedFile(stagedFile, e.target.value)}
+                        className="h-8 rounded-md border border-slate-300 bg-white px-2 font-mono text-xs focus:border-blue-600 focus:outline-none"
+                      >
+                        {staging.matchingSheets.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
 
                   <Button
                     type="button"
@@ -354,7 +404,10 @@ export function ExcelStagingPanel({
                               {row.equipmentOrTag || "—"}
                             </td>
                             <td className="max-w-[220px] truncate px-3 py-2.5 text-slate-700">
-                              {row.description || "—"}
+                              <span title={row.description}>{row.description || "—"}</span>
+                              {row.section && (
+                                <span className="block truncate text-[11px] text-slate-500">{row.section}</span>
+                              )}
                             </td>
                             <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-slate-700">
                               {row.contractQty !== null

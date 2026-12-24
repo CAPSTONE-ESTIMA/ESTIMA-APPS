@@ -1,14 +1,14 @@
 /**
  * Generator contoh workbook import (PRD 2.2 / SCRUM-76).
  *
- * Kolomnya mengikuti preset referensi Project Shell, dan isinya adalah Work Item proyek
+ * Kolomnya mengikuti Template Standar ESTIMA, dan isinya adalah Work Item proyek
  * aktif. Qty contoh tidak pernah melebihi sisa Contract Qty, jadi file dapat langsung
  * diimport ulang tanpa baris Invalid maupun Warning.
  */
 import ExcelJS from "exceljs";
 
-/** Harus sama dengan preset Project Shell pada Import Profile (UC-15). */
-export const PROJECT_SHELL_PRESET = {
+/** Harus sama dengan STANDARD_TEMPLATE_PROFILE pada Import Profile (UC-15). */
+export const STANDARD_TEMPLATE = {
   sheetName: "Progress",
   headerRow: 1,
   dataStartRow: 2,
@@ -73,9 +73,9 @@ export function buildSampleRows(items: readonly SampleWorkItem[], date: string):
 export function buildSampleWorkbook(projectLabel: string, rows: readonly SampleRow[]): ExcelJS.Workbook {
   const wb = new ExcelJS.Workbook();
   wb.creator = "ESTIMA";
-  const ws = wb.addWorksheet(PROJECT_SHELL_PRESET.sheetName, { views: [{ state: "frozen", ySplit: 1 }] });
+  const ws = wb.addWorksheet(STANDARD_TEMPLATE.sheetName, { views: [{ state: "frozen", ySplit: 1 }] });
   const widths = [16, 18, 46, 13, 11, 8, 13, 28];
-  ws.columns = Object.entries(PROJECT_SHELL_PRESET.columns).map(([key, header], i) => ({ key, header, width: widths[i] }));
+  ws.columns = Object.entries(STANDARD_TEMPLATE.columns).map(([key, header], i) => ({ key, header, width: widths[i] }));
   ws.getRow(1).font = { name: "Arial", size: 10, bold: true };
   ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9E1F2" } };
   ws.getColumn("contractQty").numFmt = "#,##0.00";
@@ -86,7 +86,7 @@ export function buildSampleWorkbook(projectLabel: string, rows: readonly SampleR
   guide.getColumn(1).width = 100;
   [
     `Contoh workbook import ESTIMA untuk ${projectLabel}`,
-    "Sheet Progress mengikuti preset Project Shell: header di baris 1, data mulai baris 2.",
+    "Sheet Progress mengikuti Template Standar ESTIMA: header di baris 1, data mulai baris 2.",
     "Ubah kolom Qty Done dengan realisasi periode ini. Nilainya harus lebih besar dari 0.",
     "TAG NO harus sama dengan Item Code pada modul WBS & Work Items. Satu Work Item cukup satu baris.",
     "Date memakai format YYYY-MM-DD. Hapus baris yang tidak ada progresnya.",

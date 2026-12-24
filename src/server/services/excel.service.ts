@@ -6,10 +6,13 @@ import {
   listExcelProfilesByProject,
   updateExcelProfileRecord,
 } from "@/server/repositories/excel.repository";
+import { findProjectByIdForUser } from "@/server/repositories/project.repository";
 import {
   PROJECT_SHELL_REFERENCE_PROFILE,
   excelImportProfileInputSchema,
+  isShellProject,
   normalizeColumnMapping,
+  normalizeExcelLayout,
   type ExcelImportProfileInput,
   type ExcelImportProfileItem,
 } from "@/features/excel/schema";
@@ -31,6 +34,7 @@ export async function listProjectExcelProfiles(
     dataStartRow: row.dataStartRow,
     dateFormat: row.dateFormat,
     columnMapping: normalizeColumnMapping(row.columnMapping),
+    layout: normalizeExcelLayout(row.columnMapping),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }));
@@ -44,6 +48,10 @@ export async function createExcelProfile(projectId: string, rawInput: ExcelImpor
 
 export async function createProjectShellPresetProfile(projectId: string) {
   const { session } = await requireProjectAccess(projectId, [...EXCEL_WRITE_ROLES]);
+  const project = await findProjectByIdForUser(projectId, session.user.id);
+  if (!project || !isShellProject(project)) {
+    throw new Error("Preset Project Shell hanya untuk proyek Shell. Buat Import Profile sendiri untuk proyek ini.");
+  }
   return createExcelProfileRecord(projectId, session.user.id, PROJECT_SHELL_REFERENCE_PROFILE);
 }
 
