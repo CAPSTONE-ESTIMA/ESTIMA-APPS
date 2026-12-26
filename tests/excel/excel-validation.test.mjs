@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, "..", "..");
 
-const { validateStagedImportRows } = await import(
+const { validateStagedImportRows, prepareAtomicBatchCommitPlan } = await import(
   pathToFileURL(path.join(repoRoot, "src", "lib", "excel-validation.ts")).href
 );
 
@@ -127,4 +127,64 @@ test("blocks overrun as Invalid when project calculation rule uses block_overrun
   assert.equal(result.invalidCount, 1);
   assert.equal(result.canCommit, false);
   assert.ok(result.rows[0].errors.some((e) => e.code === "overrun_blocked"));
+});
+
+test("prepareAtomicBatchCommitPlan prepares all rows as status submitted (never approved) and preserves overrun classification", () => {
+  const rows = [
+    makeRow({ rowNumber: 2, workItemCode: "WI-SCF-001", qtyDone: 60, rawQtyDone: "60" }), // overrun +10
+    makeRow({ rowNumber: 3, workItemCode: "WI-INS-001", qtyDone: 35, rawQtyDone: "35", uom: "m" }),
+  ];
+
+  const plan = prepareAtomicBatchCommitPlan(rows, sampleWorkItems, {
+    periodLabel: " W52-2026 ",
+    evidenceUrl: " https://drive.google.com/file/d/batch-52 ",
+    overrunPolicy: "warn_and_classify",
+    classificationsByRow: { 2: "rework" },
+  });
+
+  assert.equal(plan.entries.length, 2);
+  assert.equal(plan.summary.validCount, 1);
+  assert.equal(plan.summary.warningCount, 1);
+
+  for (const entry of plan.entries) {
+    assert.equal(entry.status, "submitted");
+    assert.equal(entry.periodLabel, "W52-2026");
+    assert.equal(entry.evidenceUrl, "https://drive.google.com/file/d/batch-52");
+  }
+
+  assert.equal(plan.entries[0].workItemId, "wi-1");
+  assert.equal(plan.entries[0].overrunClassification, "rework");
+  assert.equal(plan.entries[1].workItemId, "wi-2");
+  assert.equal(plan.entries[1].overrunClassification, "none");
+});
+
+test("prepareAtomicBatchCommitPlan aborts entire batch (no partial commit) when 1 row fails or is unclassified", () => {
+  // 1 valid row + 1 invalid row -> throws & returns 0 partial rows
+  const mixedInvalid = [
+    makeRow({ rowNumber: 2, workItemCode: "WI-INS-001", qtyDone: 20, rawQtyDone: "20", uom: "m" }),
+    makeRow({ rowNumber: 3, workItemCode: "WI-UNKNOWN-999", qtyDone: 15, rawQtyDone: "15" }),
+  ];
+
+  assert.throws(
+    () =>
+      prepareAtomicBatchCommitPlan(mixedInvalid, sampleWorkItems, {
+        periodLabel: "W52-2026",
+      }),
+    /tidak ada commit parsial/i
+  );
+
+  // 1 valid row + 1 unclassified overrun row -> throws & returns 0 partial rows
+  const mixedUnclassified = [
+    makeRow({ rowNumber: 2, workItemCode: "WI-INS-001", qtyDone: 20, rawQtyDone: "20", uom: "m" }),
+    makeRow({ rowNumber: 3, workItemCode: "WI-SCF-001", qtyDone: 60, rawQtyDone: "60" }),
+  ];
+
+  assert.throws(
+    () =>
+      prepareAtomicBatchCommitPlan(mixedUnclassified, sampleWorkItems, {
+        periodLabel: "W52-2026",
+        overrunPolicy: "warn_and_classify",
+      }),
+    /mengalami overrun dan wajib dipilih klasifikasinya/i
+  );
 });

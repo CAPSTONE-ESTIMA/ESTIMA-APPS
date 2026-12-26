@@ -1,16 +1,20 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
   Copy,
+  DatabaseZap,
   Download,
   FileSpreadsheet,
   FlaskConical,
   Hash,
+  History,
+  Loader2,
   Lock,
   ShieldCheck,
   Table2,
@@ -35,15 +39,18 @@ import {
 } from "@/lib/excel-validation";
 import {
   PROJECT_SHELL_REFERENCE_PROFILE,
+  type ExcelImportBatchItem,
   type ExcelImportProfileItem,
   type ExcelStagingResult,
   type ExcelWorkItemBaseline,
   type ParsedExcelImportProfileInput,
 } from "./schema";
+import { commitExcelImportBatchAction } from "./actions";
 
 interface ExcelStagingPanelProps {
   activeProject: ProjectSummary;
   profiles: ExcelImportProfileItem[];
+  batches: ExcelImportBatchItem[];
   workItems: ExcelWorkItemBaseline[];
   overrunPolicy: OverrunPolicy;
   canWrite: boolean;
@@ -58,15 +65,30 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function getDefaultPeriodLabel(): string {
+  const now = new Date();
+  const startOfYear = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+  const dayOfYear = Math.floor((now.getTime() - startOfYear.getTime()) / 86_400_000) + 1;
+  const week = Math.max(1, Math.min(53, Math.ceil(dayOfYear / 7)));
+  return `W${String(week).padStart(2, "0")}-${now.getUTCFullYear()}`;
+}
+
+function formatUtcTimestamp(iso: string): string {
+  return iso.replace("T", " ").slice(0, 19) + " UTC";
+}
+
 export function ExcelStagingPanel({
   activeProject,
   profiles,
+  batches,
   workItems,
   overrunPolicy,
   canWrite,
   onFeedback,
 }: ExcelStagingPanelProps) {
+  const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isCommitting, startCommitTransition] = useTransition();
 
   const [selectedProfileId, setSelectedProfileId] = useState<string>(
     profiles[0]?.id ?? "preset-shell"
@@ -75,12 +97,19 @@ export function ExcelStagingPanel({
   const [staging, setStaging] = useState<ExcelStagingResult | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
 
-  // Stage 3 & 4 validation state
+  // Stage 3, 4 & 5 state
   const [statusFilter, setStatusFilter] = useState<ValidationFilterKey>("all");
   const [classificationsByRow, setClassificationsByRow] = useState<
     Record<number, ExcelOverrunClassification>
   >({});
-  const [previewConfirmed, setPreviewConfirmed] = useState(false);
+  const [periodLabel, setPeriodLabel] = useState<string>(() => getDefaultPeriodLabel());
+  const [evidenceUrl, setEvidenceUrl] = useState<string>("");
+  const [lastCommittedSummary, setLastCommittedSummary] = useState<{
+    batchId: string;
+    fileName: string;
+    periodLabel: string;
+    insertedCount: number;
+  } | null>(null);
 
   const activeProfile: ParsedExcelImportProfileInput = useMemo(() => {
     const found = profiles.find((p) => p.id === selectedProfileId);
@@ -123,6 +152,7 @@ export function ExcelStagingPanel({
   async function processSelectedFile(file: File | undefined) {
     if (!file) return;
     onFeedback(null);
+    setLastCommittedSummary(null);
     setIsReading(true);
 
     try {
@@ -134,7 +164,6 @@ export function ExcelStagingPanel({
       setStaging(result);
       setClassificationsByRow({});
       setStatusFilter("all");
-      setPreviewConfirmed(false);
 
       onFeedback({
         type: initialValidation.invalidCount > 0 ? "error" : "success",
@@ -142,8 +171,8 @@ export function ExcelStagingPanel({
           initialValidation.invalidCount > 0
             ? `File "${result.fileName}" dipetakan ke staging (${result.rows.length} baris): terdeteksi ${initialValidation.invalidCount} baris Invalid & ${initialValidation.warningCount} baris Warning. Commit ditahan.`
             : initialValidation.warningCount > 0
-            ? `File "${result.fileName}" dipetakan ke staging: 0 Invalid, ${initialValidation.warningCount} Warning. Periksa klasifikasi overrun sebelum lanjut.`
-            : `File "${result.fileName}" lulus validasi Tahap 3–4 (${initialValidation.validCount} baris Valid, SHA-256 terverifikasi).`,
+            ? `File "${result.fileName}" dipetakan ke staging: 0 Invalid, ${initialValidation.warningCount} Warning. Pilih klasifikasi overrun sebelum commit.`
+            : `File "${result.fileName}" lulus validasi Tahap 3–4 (${initialValidation.validCount} baris Valid, SHA-256 terverifikasi). Siap Commit Atomik Tahap 5.`,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Gagal membaca file spreadsheet.";
@@ -161,12 +190,10 @@ export function ExcelStagingPanel({
     setCopiedHash(false);
     setClassificationsByRow({});
     setStatusFilter("all");
-    setPreviewConfirmed(false);
     onFeedback(null);
   }
 
   function handleClassifyRow(rowNumber: number, next: ExcelOverrunClassification) {
-    setPreviewConfirmed(false);
     setClassificationsByRow((prev) => ({
       ...prev,
       [rowNumber]: next,
@@ -175,7 +202,6 @@ export function ExcelStagingPanel({
 
   function handleBulkClassifyOverruns(next: Exclude<ExcelOverrunClassification, "none">) {
     if (!validation) return;
-    setPreviewConfirmed(false);
     const updates: Record<number, ExcelOverrunClassification> = { ...classificationsByRow };
     for (const row of validation.rows) {
       if (row.requiresOverrunClassification && !row.isOverrunClassified) {
@@ -183,6 +209,66 @@ export function ExcelStagingPanel({
       }
     }
     setClassificationsByRow(updates);
+  }
+
+  function handleAtomicCommit() {
+    if (!staging || !validation || !validation.canCommit) return;
+    const trimmedPeriod = periodLabel.trim();
+    if (trimmedPeriod.length < 2) {
+      onFeedback({
+        type: "error",
+        text: "Label periode wajib diisi minimal 2 karakter (mis. W52-2026) sebelum commit.",
+      });
+      return;
+    }
+
+    onFeedback(null);
+    startCommitTransition(async () => {
+      const res = await commitExcelImportBatchAction(activeProject.id, {
+        profileId: selectedProfileId !== "preset-shell" ? selectedProfileId : null,
+        profileName: `${activeProfile.name} (${activeProfile.version})`,
+        periodLabel: trimmedPeriod,
+        fileName: staging.fileName,
+        checksumSha256: staging.checksumSha256,
+        evidenceUrl: evidenceUrl.trim() || null,
+        rows: staging.rows.map((r) => ({
+          rowNumber: r.rowNumber,
+          workItemCode: r.workItemCode,
+          equipmentOrTag: r.equipmentOrTag,
+          description: r.description,
+          contractQty: r.contractQty,
+          qtyDone: r.qtyDone,
+          rawQtyDone: r.rawQtyDone,
+          uom: r.uom,
+          date: r.date,
+          remarks: r.remarks,
+          overrunClassification: classificationsByRow[r.rowNumber] ?? "none",
+        })),
+      });
+
+      if (!res.ok) {
+        onFeedback({ type: "error", text: res.error });
+        return;
+      }
+
+      const committedFile = staging.fileName;
+      setLastCommittedSummary({
+        batchId: res.batchId,
+        fileName: committedFile,
+        periodLabel: trimmedPeriod,
+        insertedCount: res.insertedCount,
+      });
+      setStaging(null);
+      setClassificationsByRow({});
+      setStatusFilter("all");
+      setEvidenceUrl("");
+
+      onFeedback({
+        type: "success",
+        text: `Commit Atomik Tahap 5 berhasil: ${res.insertedCount} entri progress dari "${committedFile}" disimpan berstatus Diajukan (submitted) & dicatat sebagai excel_import.committed di Audit Trail.`,
+      });
+      router.refresh();
+    });
   }
 
   async function handleCopyChecksum() {
@@ -196,40 +282,43 @@ export function ExcelStagingPanel({
     }
   }
 
+  const trimmedPeriodValid = periodLabel.trim().length >= 2;
+  const readyForStage5 = Boolean(validation?.canCommit && trimmedPeriodValid);
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* 5-Stage Controlled Import Stepper */}
       <div className="grid gap-2 rounded-md border border-border bg-white p-3.5 sm:grid-cols-5">
         {[
           {
             step: "Tahap 1",
             title: "Upload & SHA-256",
-            done: Boolean(staging),
-            active: !staging,
+            done: Boolean(staging || lastCommittedSummary),
+            active: !staging && !lastCommittedSummary,
           },
           {
             step: "Tahap 2",
             title: "Mapping & Staging",
-            done: Boolean(staging),
+            done: Boolean(staging || lastCommittedSummary),
             active: false,
           },
           {
             step: "Tahap 3",
             title: "Validasi Baris",
-            done: Boolean(validation && validation.invalidCount === 0),
+            done: Boolean((validation && validation.invalidCount === 0) || lastCommittedSummary),
             active: Boolean(validation && validation.invalidCount > 0),
           },
           {
             step: "Tahap 4",
             title: "Preview & Commit Gate",
-            done: Boolean(validation?.canCommit && previewConfirmed),
-            active: Boolean(validation && (!validation.canCommit || !previewConfirmed)),
+            done: Boolean(validation?.canCommit || lastCommittedSummary),
+            active: Boolean(validation && !validation.canCommit),
           },
           {
             step: "Tahap 5",
             title: "Commit Atomik & Audit",
-            done: false,
-            active: false,
+            done: Boolean(lastCommittedSummary),
+            active: Boolean(validation?.canCommit),
           },
         ].map((s) => (
           <div
@@ -250,6 +339,40 @@ export function ExcelStagingPanel({
           </div>
         ))}
       </div>
+
+      {/* Post-Commit Quick Navigation Banner */}
+      {lastCommittedSummary && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-emerald-300 bg-emerald-50/70 p-4 text-xs text-emerald-950">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" />
+            <div>
+              <p className="font-semibold">
+                Batch &ldquo;{lastCommittedSummary.fileName}&rdquo; ({lastCommittedSummary.periodLabel}
+                ) berhasil di-commit secara atomik!
+              </p>
+              <p className="mt-0.5 text-emerald-900/85">
+                Sebanyak <strong>{lastCommittedSummary.insertedCount} entri progress</strong> telah
+                masuk ke <code className="font-mono">progress_entries</code> dengan status{" "}
+                <strong>Diajukan (submitted)</strong> (menunggu review, belum mengubah Approved
+                Actual) dan event <code className="font-mono">excel_import.committed</code> telah
+                tercatat di <code className="font-mono">audit_logs</code>.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild size="sm" className="h-8 text-xs">
+              <Link href="/planning">
+                Buka Antrian Review Progress <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+            <Button asChild size="sm" variant="outline" className="h-8 bg-white text-xs">
+              <Link href="/administration">
+                Cek Audit Trail <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+          </div>
+        </section>
+      )}
 
       {/* Warning when active project has 0 Work Items in WBS */}
       {workItems.length === 0 && (
@@ -274,7 +397,7 @@ export function ExcelStagingPanel({
         </section>
       )}
 
-      {/* Stage 1–4 Main Grid */}
+      {/* Stage 1–5 Main Grid */}
       <div className="grid gap-6 xl:grid-cols-[380px_1fr]">
         {/* Left Column: Stage 1–2 Upload & Sample Generators */}
         <section className="h-fit space-y-4 rounded-md border border-border bg-white p-5">
@@ -301,7 +424,7 @@ export function ExcelStagingPanel({
               <select
                 id="stg-profile"
                 value={selectedProfileId}
-                disabled={isReading}
+                disabled={isReading || isCommitting}
                 onChange={(e) => setSelectedProfileId(e.target.value)}
                 className="h-9 w-full rounded-md border border-slate-300 bg-slate-50 px-2.5 text-sm text-foreground focus:border-blue-600 focus:bg-white focus:outline-none"
               >
@@ -327,14 +450,15 @@ export function ExcelStagingPanel({
                 Unggah File Spreadsheet (.xlsx / .xls / .csv)
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Dibaca aman tanpa eksekusi macro (`bookVBA: false`). Tabel produksi belum berubah.
+                Dibaca aman tanpa eksekusi macro (`bookVBA: false`). Tabel produksi belum berubah
+                sebelum klik Commit Tahap 5.
               </p>
 
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".xlsx,.xls,.csv"
-                disabled={!canWrite || isReading}
+                disabled={!canWrite || isReading || isCommitting}
                 onChange={(e) => processSelectedFile(e.target.files?.[0])}
                 className="sr-only"
                 id="excel-staging-file-input"
@@ -344,7 +468,7 @@ export function ExcelStagingPanel({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={!canWrite || isReading}
+                  disabled={!canWrite || isReading || isCommitting}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload className="size-3.5" />
@@ -395,7 +519,7 @@ export function ExcelStagingPanel({
           <div className="rounded-md border border-blue-200 bg-blue-50/50 p-3 text-xs text-blue-900">
             <p className="flex items-center gap-1.5 font-semibold">
               <ShieldCheck className="size-4 text-blue-700" />
-              Aturan Validasi Aktif ({activeProject.code})
+              Aturan Commit Atomik ({activeProject.code})
             </p>
             <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-blue-900/85">
               <li>
@@ -403,21 +527,22 @@ export function ExcelStagingPanel({
               </li>
               <li>
                 <strong>Kebijakan Overrun:</strong>{" "}
-                <code className="font-mono font-semibold">{overrunPolicy}</code> (
-                {overrunPolicy === "block_overrun"
-                  ? "Overrun otomatis Invalid & diblokir"
-                  : "Overrun menjadi Warning & wajib pilih klasifikasi"}
-                ).
+                <code className="font-mono font-semibold">{overrunPolicy}</code>.
               </li>
               <li>
-                <strong>Kebijakan Atomik:</strong> 1 baris Invalid menahan seluruh batch (tanpa
-                commit parsial).
+                <strong>Tanpa Commit Parsial:</strong> gagal 1 baris membatalkan seluruh transaksi
+                batch.
+              </li>
+              <li>
+                <strong>Status Entri:</strong> otomatis{" "}
+                <code className="font-mono font-semibold">submitted</code> (Diajukan) &amp; wajib
+                melalui review approval.
               </li>
             </ul>
           </div>
         </section>
 
-        {/* Right Column: Stage 2 Metadata + Stage 3 Validation + Stage 4 Commit Gate */}
+        {/* Right Column: Stage 2 Metadata + Stage 3 Validation + Stage 4–5 Commit */}
         <section className="min-w-0 space-y-4">
           {!staging || !validation ? (
             <div className="rounded-md border border-border bg-white p-10 text-center">
@@ -429,9 +554,9 @@ export function ExcelStagingPanel({
               </h3>
               <p className="mx-auto mt-1.5 max-w-lg text-sm text-muted-foreground">
                 Unggah file <strong>.xlsx</strong>, <strong>.xls</strong>, atau{" "}
-                <strong>.csv</strong> untuk menjalankan validasi otomatis Tahap 3 (pemisahan{" "}
-                <strong>Invalid</strong> vs <strong>Warning</strong>) dan pemeriksaan Commit Gate
-                Tahap 4.
+                <strong>.csv</strong> untuk menjalankan validasi Tahap 3–4 dan melakukan{" "}
+                <strong>Commit Atomik Tahap 5</strong> menjadi entri progress berstatus{" "}
+                <em>Diajukan</em>.
               </p>
             </div>
           ) : (
@@ -465,6 +590,7 @@ export function ExcelStagingPanel({
                     type="button"
                     size="sm"
                     variant="outline"
+                    disabled={isCommitting}
                     onClick={handleClearStaging}
                     className="text-red-600 hover:bg-red-50 hover:text-red-700"
                   >
@@ -607,6 +733,7 @@ export function ExcelStagingPanel({
                       <select
                         aria-label="Klasifikasi massal untuk semua baris overrun"
                         defaultValue=""
+                        disabled={isCommitting}
                         onChange={(e) => {
                           const val = e.target.value as Exclude<
                             ExcelOverrunClassification,
@@ -796,7 +923,7 @@ export function ExcelStagingPanel({
                                           </label>
                                           <select
                                             id={`ovr-cls-${row.rowNumber}`}
-                                            disabled={!canWrite}
+                                            disabled={!canWrite || isCommitting}
                                             value={row.overrunClassification}
                                             onChange={(e) =>
                                               handleClassifyRow(
@@ -831,10 +958,10 @@ export function ExcelStagingPanel({
                 )}
               </div>
 
-              {/* Stage 4: Preview & Commit Gate Panel */}
+              {/* Stage 4 & Stage 5: Commit Gate + Atomic Batch Commit Panel */}
               <section
                 className={cn(
-                  "rounded-md border p-4",
+                  "space-y-4 rounded-md border p-4",
                   validation.canCommit
                     ? "border-emerald-300 bg-emerald-50/50"
                     : "border-red-200 bg-red-50/50"
@@ -844,7 +971,7 @@ export function ExcelStagingPanel({
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-2">
                       {validation.canCommit ? (
-                        <CheckCircle2 className="size-4 text-emerald-700" />
+                        <DatabaseZap className="size-4 text-emerald-700" />
                       ) : (
                         <Lock className="size-4 text-red-700" />
                       )}
@@ -855,7 +982,7 @@ export function ExcelStagingPanel({
                         )}
                       >
                         {validation.canCommit
-                          ? `Tahap 4 — Validasi Lulus: Batch Siap Commit (${validation.totalRows} Baris)`
+                          ? `Tahap 4–5 — Siap Commit Atomik (${validation.totalRows} Baris → Status Diajukan)`
                           : "Tahap 4 — Commit Ditahan (Syarat Validasi Belum Terpenuhi)"}
                       </h3>
                     </div>
@@ -869,58 +996,160 @@ export function ExcelStagingPanel({
                     ) : (
                       <p className="text-xs text-emerald-900/90">
                         Seluruh baris bebas dari error Invalid ({validation.validCount} Valid,{" "}
-                        {validation.warningCount} Warning terklasifikasi). Saat di-commit pada Tahap
-                        5, entri akan disimpan atomik berstatus{" "}
-                        <code className="font-mono font-semibold">submitted</code> (menunggu
-                        approval, belum mengubah Approved Actual).
-                      </p>
-                    )}
-
-                    {previewConfirmed && validation.canCommit && (
-                      <p className="rounded border border-emerald-300 bg-white px-3 py-1.5 text-xs font-medium text-emerald-800">
-                        Preview Tahap 4 terkonfirmasi siap commit (Checksum SHA-256:{" "}
-                        <code className="font-mono">
-                          {staging.checksumSha256.slice(0, 16)}…
-                        </code>
-                        ). Tabel produksi tetap utuh hingga eksekusi Tahap 5 (SCRUM-74).
+                        {validation.warningCount} Warning terklasifikasi). Commit menyimpan batch ke{" "}
+                        <code className="font-mono font-semibold">excel_import_batches</code> +{" "}
+                        <code className="font-mono font-semibold">progress_entries</code> berstatus{" "}
+                        <code className="font-mono font-semibold">submitted</code> (Diajukan) dan
+                        mencatat event{" "}
+                        <code className="font-mono font-semibold">excel_import.committed</code> di
+                        Audit Trail dalam 1 transaksi atomik.
                       </p>
                     )}
                   </div>
+                </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={!canWrite || !validation.canCommit}
-                      onClick={() => {
-                        setPreviewConfirmed(true);
-                        onFeedback({
-                          type: "success",
-                          text: `Preview Tahap 4 terkonfirmasi: ${validation.totalRows} baris lulus validasi dan siap untuk Commit Atomik (Tahap 5).`,
-                        });
-                      }}
+                {/* Period Label & Optional Evidence URL + Commit Action */}
+                <div className="grid gap-3 border-t border-black/10 pt-3.5 sm:grid-cols-[180px_1fr_auto] sm:items-end">
+                  <div>
+                    <label
+                      htmlFor="commit-period-label"
+                      className="mb-1 block text-[11px] font-semibold uppercase text-slate-700"
                     >
-                      {validation.canCommit ? (
-                        <>
-                          <CheckCircle2 className="size-4" />
-                          {previewConfirmed
-                            ? "Preview Terkonfirmasi"
-                            : `Konfirmasi Preview (${validation.totalRows} Baris)`}
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="size-4" />
-                          Commit Batch Ditahan
-                        </>
-                      )}
-                    </Button>
+                      Label Periode *
+                    </label>
+                    <input
+                      id="commit-period-label"
+                      type="text"
+                      required
+                      disabled={!canWrite || isCommitting}
+                      value={periodLabel}
+                      onChange={(e) => setPeriodLabel(e.target.value)}
+                      placeholder="W52-2026"
+                      className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 font-mono text-xs text-foreground focus:border-blue-600 focus:outline-none"
+                    />
                   </div>
+
+                  <div>
+                    <label
+                      htmlFor="commit-evidence-url"
+                      className="mb-1 block text-[11px] font-semibold uppercase text-slate-700"
+                    >
+                      Tautan Evidence Batch (Opsional)
+                    </label>
+                    <input
+                      id="commit-evidence-url"
+                      type="url"
+                      disabled={!canWrite || isCommitting}
+                      value={evidenceUrl}
+                      onChange={(e) => setEvidenceUrl(e.target.value)}
+                      placeholder="https://drive.google.com/..."
+                      className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-xs text-foreground focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-9"
+                    disabled={!canWrite || !readyForStage5 || isCommitting}
+                    onClick={handleAtomicCommit}
+                  >
+                    {isCommitting ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        Menyimpan Batch...
+                      </>
+                    ) : validation.canCommit ? (
+                      <>
+                        <DatabaseZap className="size-4" />
+                        Commit Atomik ({validation.totalRows} Baris)
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="size-4" />
+                        Commit Batch Ditahan
+                      </>
+                    )}
+                  </Button>
                 </div>
               </section>
             </>
           )}
         </section>
       </div>
+
+      {/* Committed Import Batches History (`excel_import_batches`) */}
+      <section className="overflow-hidden rounded-md border border-border bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-slate-50 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <History className="size-4 text-primary" />
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+              Riwayat Batch Import Terkomit ({batches.length})
+            </h2>
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            Setiap batch menghasilkan entri <code className="font-mono">submitted</code> (Diajukan)
+            &amp; audit <code className="font-mono">excel_import.committed</code>
+          </span>
+        </div>
+
+        {batches.length === 0 ? (
+          <p className="p-8 text-center text-sm text-muted-foreground">
+            Belum ada batch Excel yang di-commit pada proyek {activeProject.code}.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-border bg-slate-50/70 font-semibold uppercase text-slate-600">
+                  <th className="px-4 py-2.5">Waktu Commit</th>
+                  <th className="px-4 py-2.5">Periode</th>
+                  <th className="px-4 py-2.5">File &amp; SHA-256 Checksum</th>
+                  <th className="px-4 py-2.5">Profil Mapping</th>
+                  <th className="px-4 py-2.5 text-center">Baris (Valid / Warn)</th>
+                  <th className="px-4 py-2.5">Status Entri</th>
+                  <th className="px-4 py-2.5">Diunggah Oleh</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {batches.map((b) => (
+                  <tr key={b.id} className="hover:bg-slate-50/80">
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-slate-600">
+                      {formatUtcTimestamp(b.committedAt)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-foreground">
+                      {b.periodLabel}
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-foreground">{b.fileName}</p>
+                      <p
+                        title={b.checksumSha256}
+                        className="mt-0.5 font-mono text-[11px] text-muted-foreground"
+                      >
+                        SHA-256: {b.checksumSha256.slice(0, 16)}…
+                      </p>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-700">{b.profileName}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-center font-mono">
+                      <span className="font-semibold text-foreground">{b.totalRows}</span> total (
+                      <span className="text-emerald-700">{b.validRows} ok</span> ·{" "}
+                      <span className="text-amber-700">{b.warningRows} warn</span>)
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <span className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-blue-800">
+                        Submitted (Diajukan)
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                      {b.uploadedByName ?? "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

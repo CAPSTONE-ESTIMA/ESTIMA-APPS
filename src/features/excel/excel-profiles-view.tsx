@@ -28,6 +28,7 @@ import {
   EXCEL_DATE_FORMAT_OPTIONS,
   PROJECT_SHELL_REFERENCE_PROFILE,
   type ExcelColumnMapping,
+  type ExcelImportBatchItem,
   type ExcelImportProfileItem,
   type ExcelWorkItemBaseline,
 } from "./schema";
@@ -43,6 +44,7 @@ interface ExcelProfilesViewProps {
   activeProject: ProjectSummary | null;
   projectConfig: ProjectConfiguration | null;
   profiles: ExcelImportProfileItem[];
+  batches: ExcelImportBatchItem[];
   workItems: ExcelWorkItemBaseline[];
 }
 
@@ -66,6 +68,7 @@ export function ExcelProfilesView({
   activeProject,
   projectConfig,
   profiles,
+  batches,
   workItems,
 }: ExcelProfilesViewProps) {
   const router = useRouter();
@@ -325,7 +328,7 @@ export function ExcelProfilesView({
           )}
         >
           <FileSpreadsheet className="size-3.5" />
-          Import &amp; Validasi (Tahap 1–4)
+          Import 5 Tahap ({batches.length} Batch)
         </button>
         <button
           type="button"
@@ -409,6 +412,7 @@ export function ExcelProfilesView({
         <ExcelStagingPanel
           activeProject={activeProject}
           profiles={profiles}
+          batches={batches}
           workItems={workItems}
           overrunPolicy={projectConfig?.calculationRule.overrunPolicy ?? "warn_and_classify"}
           canWrite={canWrite}

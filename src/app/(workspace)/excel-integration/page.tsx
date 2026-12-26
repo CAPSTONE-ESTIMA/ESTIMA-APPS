@@ -3,7 +3,10 @@ import { requirePageSession } from "@/server/auth/session";
 import { getActiveProjectId, listMyProjects } from "@/server/services/project.service";
 import { findProjectByIdForUser } from "@/server/repositories/project.repository";
 import { normalizeProjectConfig } from "@/features/project/schema";
-import { listProjectExcelProfiles } from "@/server/services/excel.service";
+import {
+  listProjectExcelBatches,
+  listProjectExcelProfiles,
+} from "@/server/services/excel.service";
 import { listProjectWorkItems } from "@/server/services/wbs.service";
 import { listProjectProgressEntries } from "@/server/services/progress.service";
 import type { ExcelWorkItemBaseline } from "@/features/excel/schema";
@@ -19,14 +22,15 @@ export default async function ExcelIntegrationPage() {
   const activeProjectId = await getActiveProjectId(projects);
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
-  const [profiles, projectRow, workItems, progressEntries] = activeProject
+  const [profiles, batches, projectRow, workItems, progressEntries] = activeProject
     ? await Promise.all([
         listProjectExcelProfiles(activeProject.id),
+        listProjectExcelBatches(activeProject.id),
         findProjectByIdForUser(activeProject.id, session.user.id),
         listProjectWorkItems(activeProject.id),
         listProjectProgressEntries(activeProject.id),
       ])
-    : [[], null, [], []];
+    : [[], [], null, [], []];
 
   const projectConfig = projectRow ? normalizeProjectConfig(projectRow.configuration) : null;
 
@@ -63,6 +67,7 @@ export default async function ExcelIntegrationPage() {
       activeProject={activeProject}
       projectConfig={projectConfig}
       profiles={profiles}
+      batches={batches}
       workItems={workItemBaselines}
     />
   );

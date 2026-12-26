@@ -359,3 +359,98 @@ export function validateStagedImportRows(
     rows: validatedRows,
   };
 }
+
+export interface PreparedExcelProgressEntry {
+  rowNumber: number;
+  workItemId: string;
+  itemCode: string;
+  periodLabel: string;
+  entryDate: string;
+  qtyThisPeriod: number;
+  evidenceUrl: string | null;
+  remarks: string | null;
+  overrunClassification: ExcelOverrunClassification;
+  status: "submitted";
+}
+
+export interface AtomicBatchCommitPlan {
+  summary: ExcelBatchValidationSummary;
+  entries: PreparedExcelProgressEntry[];
+}
+
+/**
+ * Stage 5 Atomic Pre-Commit Planner (SCRUM-74):
+ * Guarantees all-or-nothing batch semantics (if even 1 row is invalid or 1 overrun row
+ * is unclassified, throws an error so 0 rows are committed) and forces every resulting
+ * progress entry to status `"submitted"` (never auto-approved).
+ */
+export function prepareAtomicBatchCommitPlan(
+  rows: readonly ExcelValidationRowInput[],
+  workItems: readonly ExcelValidationWorkItemRef[],
+  params: {
+    periodLabel: string;
+    evidenceUrl?: string | null;
+    overrunPolicy?: ExcelOverrunPolicy;
+    classificationsByRow?: Readonly<Record<number, ExcelOverrunClassification | undefined>>;
+  }
+): AtomicBatchCommitPlan {
+  const periodLabel = params.periodLabel.trim();
+  if (periodLabel.length < 2) {
+    throw new Error("Label periode wajib diisi minimal 2 karakter (mis. W52-2026).");
+  }
+
+  const summary = validateStagedImportRows(rows, workItems, {
+    overrunPolicy: params.overrunPolicy,
+    classificationsByRow: params.classificationsByRow,
+  });
+
+  if (!summary.canCommit) {
+    const firstInvalid = summary.rows.find((r) => r.status === "invalid");
+    const firstUnclassified = summary.rows.find(
+      (r) => r.status === "warning" && r.requiresOverrunClassification && !r.isOverrunClassified
+    );
+
+    if (firstInvalid) {
+      const detail = firstInvalid.errors[0]?.message ?? "Baris tidak valid.";
+      throw new Error(
+        `Commit atomik dibatalkan (tidak ada commit parsial): Baris #${firstInvalid.rowNumber} gagal validasi — ${detail}`
+      );
+    }
+    if (firstUnclassified) {
+      throw new Error(
+        `Commit atomik dibatalkan: Baris #${firstUnclassified.rowNumber} [${firstUnclassified.normalizedWorkItemCode}] mengalami overrun dan wajib dipilih klasifikasinya.`
+      );
+    }
+    throw new Error(
+      summary.commitHoldReasons[0] ?? "Commit atomik dibatalkan: batch belum memenuhi syarat validasi."
+    );
+  }
+
+  const normalizedEvidence =
+    params.evidenceUrl && params.evidenceUrl.trim().length > 0 ? params.evidenceUrl.trim() : null;
+
+  const entries: PreparedExcelProgressEntry[] = summary.rows.map((row) => {
+    if (!row.matchedWorkItem || row.qtyDone === null || row.qtyDone <= 0) {
+      throw new Error(
+        `Commit atomik dibatalkan: Baris #${row.rowNumber} tidak memiliki Work Item atau Qty valid.`
+      );
+    }
+
+    return {
+      rowNumber: row.rowNumber,
+      workItemId: row.matchedWorkItem.id,
+      itemCode: row.matchedWorkItem.itemCode,
+      periodLabel,
+      entryDate: row.date.trim(),
+      qtyThisPeriod: row.qtyDone,
+      evidenceUrl: normalizedEvidence,
+      remarks: row.remarks.trim() ? row.remarks.trim() : null,
+      overrunClassification: row.requiresOverrunClassification
+        ? row.overrunClassification
+        : "none",
+      status: "submitted",
+    };
+  });
+
+  return { summary, entries };
+}
