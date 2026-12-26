@@ -93,10 +93,23 @@ export interface ExcelStagedCanonicalRow {
   description: string;
   contractQty: number | null;
   qtyDone: number | null;
+  rawQtyDone: string;
   uom: string;
   date: string;
   remarks: string;
   rawRow: Record<string, string>;
+}
+
+/** Work Item reference with current approved/pending cumulative quantities for Stage 3 validation (SCRUM-73). */
+export interface ExcelWorkItemBaseline {
+  id: string;
+  itemCode: string;
+  description: string;
+  uom: string;
+  contractQty: number;
+  status: "active" | "completed" | "on_hold";
+  existingApprovedQty: number;
+  existingPendingQty: number;
 }
 
 export interface ExcelStagingResult {

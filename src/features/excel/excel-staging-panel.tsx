@@ -1,36 +1,56 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
+  ArrowUpRight,
   CheckCircle2,
   Copy,
   Download,
   FileSpreadsheet,
+  FlaskConical,
   Hash,
+  Lock,
   ShieldCheck,
   Table2,
   Trash2,
   Upload,
+  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { ProjectSummary } from "@/features/project/schema";
+import { cn } from "@/lib/utils";
+import type { OverrunPolicy, ProjectSummary } from "@/features/project/schema";
 import {
   downloadSampleWorkbookForProfile,
+  downloadValidationTestWorkbookForProfile,
   stageSpreadsheetFile,
 } from "@/lib/excel-staging";
+import {
+  EXCEL_OVERRUN_CLASSIFICATION_LABELS,
+  excelOverrunClassificationValues,
+  validateStagedImportRows,
+  type ExcelOverrunClassification,
+  type ExcelRowValidationStatus,
+} from "@/lib/excel-validation";
 import {
   PROJECT_SHELL_REFERENCE_PROFILE,
   type ExcelImportProfileItem,
   type ExcelStagingResult,
+  type ExcelWorkItemBaseline,
   type ParsedExcelImportProfileInput,
 } from "./schema";
 
 interface ExcelStagingPanelProps {
   activeProject: ProjectSummary;
   profiles: ExcelImportProfileItem[];
+  workItems: ExcelWorkItemBaseline[];
+  overrunPolicy: OverrunPolicy;
   canWrite: boolean;
   onFeedback: (fb: { type: "success" | "error"; text: string } | null) => void;
 }
+
+type ValidationFilterKey = "all" | ExcelRowValidationStatus;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -41,6 +61,8 @@ function formatBytes(bytes: number): string {
 export function ExcelStagingPanel({
   activeProject,
   profiles,
+  workItems,
+  overrunPolicy,
   canWrite,
   onFeedback,
 }: ExcelStagingPanelProps) {
@@ -52,6 +74,13 @@ export function ExcelStagingPanel({
   const [isReading, setIsReading] = useState(false);
   const [staging, setStaging] = useState<ExcelStagingResult | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
+
+  // Stage 3 & 4 validation state
+  const [statusFilter, setStatusFilter] = useState<ValidationFilterKey>("all");
+  const [classificationsByRow, setClassificationsByRow] = useState<
+    Record<number, ExcelOverrunClassification>
+  >({});
+  const [previewConfirmed, setPreviewConfirmed] = useState(false);
 
   const activeProfile: ParsedExcelImportProfileInput = useMemo(() => {
     const found = profiles.find((p) => p.id === selectedProfileId);
@@ -77,6 +106,20 @@ export function ExcelStagingPanel({
     return { matched, total: targetCols.length };
   }, [staging, activeProfile]);
 
+  const validation = useMemo(() => {
+    if (!staging) return null;
+    return validateStagedImportRows(staging.rows, workItems, {
+      overrunPolicy,
+      classificationsByRow,
+    });
+  }, [staging, workItems, overrunPolicy, classificationsByRow]);
+
+  const filteredValidatedRows = useMemo(() => {
+    if (!validation) return [];
+    if (statusFilter === "all") return validation.rows;
+    return validation.rows.filter((r) => r.status === statusFilter);
+  }, [validation, statusFilter]);
+
   async function processSelectedFile(file: File | undefined) {
     if (!file) return;
     onFeedback(null);
@@ -84,10 +127,23 @@ export function ExcelStagingPanel({
 
     try {
       const result = await stageSpreadsheetFile(file, activeProfile);
+      const initialValidation = validateStagedImportRows(result.rows, workItems, {
+        overrunPolicy,
+      });
+
       setStaging(result);
+      setClassificationsByRow({});
+      setStatusFilter("all");
+      setPreviewConfirmed(false);
+
       onFeedback({
-        type: "success",
-        text: `File "${result.fileName}" berhasil dipetakan ke area staging (${result.rows.length} baris, SHA-256 terhitung). Data produksi di database belum berubah.`,
+        type: initialValidation.invalidCount > 0 ? "error" : "success",
+        text:
+          initialValidation.invalidCount > 0
+            ? `File "${result.fileName}" dipetakan ke staging (${result.rows.length} baris): terdeteksi ${initialValidation.invalidCount} baris Invalid & ${initialValidation.warningCount} baris Warning. Commit ditahan.`
+            : initialValidation.warningCount > 0
+            ? `File "${result.fileName}" dipetakan ke staging: 0 Invalid, ${initialValidation.warningCount} Warning. Periksa klasifikasi overrun sebelum lanjut.`
+            : `File "${result.fileName}" lulus validasi Tahap 3–4 (${initialValidation.validCount} baris Valid, SHA-256 terverifikasi).`,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Gagal membaca file spreadsheet.";
@@ -103,7 +159,30 @@ export function ExcelStagingPanel({
   function handleClearStaging() {
     setStaging(null);
     setCopiedHash(false);
+    setClassificationsByRow({});
+    setStatusFilter("all");
+    setPreviewConfirmed(false);
     onFeedback(null);
+  }
+
+  function handleClassifyRow(rowNumber: number, next: ExcelOverrunClassification) {
+    setPreviewConfirmed(false);
+    setClassificationsByRow((prev) => ({
+      ...prev,
+      [rowNumber]: next,
+    }));
+  }
+
+  function handleBulkClassifyOverruns(next: Exclude<ExcelOverrunClassification, "none">) {
+    if (!validation) return;
+    setPreviewConfirmed(false);
+    const updates: Record<number, ExcelOverrunClassification> = { ...classificationsByRow };
+    for (const row of validation.rows) {
+      if (row.requiresOverrunClassification && !row.isOverrunClassified) {
+        updates[row.rowNumber] = next;
+      }
+    }
+    setClassificationsByRow(updates);
   }
 
   async function handleCopyChecksum() {
@@ -118,10 +197,86 @@ export function ExcelStagingPanel({
   }
 
   return (
-    <div className="space-y-6">
-      {/* Stage 1 & 2 Controls */}
-      <div className="grid gap-6 xl:grid-cols-[400px_1fr]">
-        {/* Stage 1: Profile & File Upload */}
+    <div className="space-y-5">
+      {/* 5-Stage Controlled Import Stepper */}
+      <div className="grid gap-2 rounded-md border border-border bg-white p-3.5 sm:grid-cols-5">
+        {[
+          {
+            step: "Tahap 1",
+            title: "Upload & SHA-256",
+            done: Boolean(staging),
+            active: !staging,
+          },
+          {
+            step: "Tahap 2",
+            title: "Mapping & Staging",
+            done: Boolean(staging),
+            active: false,
+          },
+          {
+            step: "Tahap 3",
+            title: "Validasi Baris",
+            done: Boolean(validation && validation.invalidCount === 0),
+            active: Boolean(validation && validation.invalidCount > 0),
+          },
+          {
+            step: "Tahap 4",
+            title: "Preview & Commit Gate",
+            done: Boolean(validation?.canCommit && previewConfirmed),
+            active: Boolean(validation && (!validation.canCommit || !previewConfirmed)),
+          },
+          {
+            step: "Tahap 5",
+            title: "Commit Atomik & Audit",
+            done: false,
+            active: false,
+          },
+        ].map((s) => (
+          <div
+            key={s.step}
+            className={cn(
+              "rounded border px-3 py-2 text-xs transition-colors",
+              s.done
+                ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
+                : s.active
+                ? "border-blue-300 bg-blue-50/70 text-blue-950"
+                : "border-slate-200 bg-slate-50/60 text-slate-500"
+            )}
+          >
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider">
+              {s.step}
+            </p>
+            <p className="mt-0.5 truncate font-semibold">{s.title}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Warning when active project has 0 Work Items in WBS */}
+      {workItems.length === 0 && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" />
+            <div>
+              <p className="font-semibold">
+                Proyek {activeProject.code} belum memiliki Work Item di WBS
+              </p>
+              <p className="mt-0.5 text-amber-900/80">
+                Pada Tahap 3, setiap baris Excel dicocokkan ke daftar Work Item kontrak proyek aktif.
+                Tambahkan minimal 1 Work Item di modul WBS agar baris dapat divalidasi sebagai Valid.
+              </p>
+            </div>
+          </div>
+          <Button asChild size="sm" variant="outline" className="h-8 bg-white text-xs">
+            <Link href="/wbs">
+              Buka WBS &amp; Work Items <ArrowUpRight className="size-3.5" />
+            </Link>
+          </Button>
+        </section>
+      )}
+
+      {/* Stage 1–4 Main Grid */}
+      <div className="grid gap-6 xl:grid-cols-[380px_1fr]">
+        {/* Left Column: Stage 1–2 Upload & Sample Generators */}
         <section className="h-fit space-y-4 rounded-md border border-border bg-white p-5">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <div className="flex items-center gap-2">
@@ -172,8 +327,7 @@ export function ExcelStagingPanel({
                 Unggah File Spreadsheet (.xlsx / .xls / .csv)
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Dibaca aman tanpa eksekusi macro (`bookVBA: false`). Tabel produksi belum berubah
-                pada tahap ini.
+                Dibaca aman tanpa eksekusi macro (`bookVBA: false`). Tabel produksi belum berubah.
               </p>
 
               <input
@@ -194,18 +348,42 @@ export function ExcelStagingPanel({
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload className="size-3.5" />
-                  {isReading ? "Membaca File..." : "Pilih File & Stage"}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => downloadSampleWorkbookForProfile(activeProfile)}
-                >
-                  <Download className="size-3.5" />
-                  Contoh .xlsx
+                  {isReading ? "Memvalidasi..." : "Pilih File & Validasi"}
                 </Button>
               </div>
+
+              {/* Sample Workbook Generators for quick demo & QA */}
+              <div className="mt-3 border-t border-slate-200 pt-3">
+                <p className="mb-2 text-[11px] font-medium text-slate-600">
+                  Unduh File Contoh Sesuai Profil &amp; WBS Aktif:
+                </p>
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 bg-white text-xs"
+                    onClick={() => downloadSampleWorkbookForProfile(activeProfile, workItems)}
+                  >
+                    <Download className="size-3.5" />
+                    Contoh Valid .xlsx
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 bg-white text-xs"
+                    title="Berisi baris Warning (Overrun & Mismatch UOM) serta Invalid (Unknown Item, Qty<=0, Duplikat, Field Kosong)"
+                    onClick={() =>
+                      downloadValidationTestWorkbookForProfile(activeProfile, workItems)
+                    }
+                  >
+                    <FlaskConical className="size-3.5" />
+                    Contoh Uji Invalid/Warning
+                  </Button>
+                </div>
+              </div>
+
               {!canWrite && (
                 <p className="mt-2 text-[11px] text-amber-700">
                   Mode Read-Only: hanya Project Control / Planner / PM yang dapat mengunggah file.
@@ -217,42 +395,54 @@ export function ExcelStagingPanel({
           <div className="rounded-md border border-blue-200 bg-blue-50/50 p-3 text-xs text-blue-900">
             <p className="flex items-center gap-1.5 font-semibold">
               <ShieldCheck className="size-4 text-blue-700" />
-              Isolasi Staging Terjamin ({activeProject.code})
+              Aturan Validasi Aktif ({activeProject.code})
             </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-blue-900/80">
-              Pada Tahap 1–2, seluruh baris hanya dipetakan ke tabel preview kanonik di memori
-              staging dan dihitung checksum SHA-256-nya. Belum ada data yang masuk ke{" "}
-              <code className="font-mono">progress_entries</code>.
-            </p>
+            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-blue-900/85">
+              <li>
+                <strong>Work Item referensi:</strong> {workItems.length} item terdaftar di WBS.
+              </li>
+              <li>
+                <strong>Kebijakan Overrun:</strong>{" "}
+                <code className="font-mono font-semibold">{overrunPolicy}</code> (
+                {overrunPolicy === "block_overrun"
+                  ? "Overrun otomatis Invalid & diblokir"
+                  : "Overrun menjadi Warning & wajib pilih klasifikasi"}
+                ).
+              </li>
+              <li>
+                <strong>Kebijakan Atomik:</strong> 1 baris Invalid menahan seluruh batch (tanpa
+                commit parsial).
+              </li>
+            </ul>
           </div>
         </section>
 
-        {/* Stage 2: SHA-256 Checksum & Canonical Mapping Preview */}
+        {/* Right Column: Stage 2 Metadata + Stage 3 Validation + Stage 4 Commit Gate */}
         <section className="min-w-0 space-y-4">
-          {!staging ? (
+          {!staging || !validation ? (
             <div className="rounded-md border border-border bg-white p-10 text-center">
               <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-md bg-slate-100 text-slate-500">
                 <Table2 className="size-6" />
               </div>
               <h3 className="text-base font-semibold text-foreground">
-                Area Staging Masih Kosong
+                Area Staging &amp; Validasi Masih Kosong
               </h3>
-              <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
-                Pilih file <strong>.xlsx</strong>, <strong>.xls</strong>, atau{" "}
-                <strong>.csv</strong> di sebelah kiri untuk menghitung checksum SHA-256 dan melihat
-                hasil pemetaan kolom kanonik di staging.
+              <p className="mx-auto mt-1.5 max-w-lg text-sm text-muted-foreground">
+                Unggah file <strong>.xlsx</strong>, <strong>.xls</strong>, atau{" "}
+                <strong>.csv</strong> untuk menjalankan validasi otomatis Tahap 3 (pemisahan{" "}
+                <strong>Invalid</strong> vs <strong>Warning</strong>) dan pemeriksaan Commit Gate
+                Tahap 4.
               </p>
             </div>
           ) : (
             <>
               {/* File Metadata & SHA-256 Checksum Card */}
-              <div className="rounded-md border border-emerald-200 bg-white p-4 space-y-3">
+              <div className="space-y-3 rounded-md border border-border bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-700">
-                        <CheckCircle2 className="size-3" />
-                        Staged (Belum Commit ke Produksi)
+                      <span className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-blue-800">
+                        Staged · Belum Masuk Tabel Produksi
                       </span>
                       <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
                         {staging.extension.toUpperCase()}
@@ -265,10 +455,9 @@ export function ExcelStagingPanel({
                       </span>
                     </h3>
                     <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                      Worksheet dibaca: <strong className="text-foreground">{staging.sheetUsed}</strong>{" "}
-                      · Kolom cocok: {mappedColumnsSummary.matched}/{mappedColumnsSummary.total} ·{" "}
-                      Total baris staging:{" "}
-                      <strong className="text-foreground">{staging.rows.length}</strong>
+                      Worksheet: <strong className="text-foreground">{staging.sheetUsed}</strong> ·
+                      Kolom cocok: {mappedColumnsSummary.matched}/{mappedColumnsSummary.total} ·
+                      Profil: <strong className="text-foreground">{activeProfile.name}</strong>
                     </p>
                   </div>
 
@@ -286,7 +475,7 @@ export function ExcelStagingPanel({
 
                 {/* SHA-256 Box */}
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-                  <div className="min-w-0 flex items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                     <Hash className="size-3.5 shrink-0 text-slate-500" />
                     <span className="text-[11px] font-semibold uppercase text-slate-600">
                       SHA-256:
@@ -306,24 +495,151 @@ export function ExcelStagingPanel({
                 </div>
               </div>
 
-              {/* Canonical Preview Table */}
-              <div className="overflow-hidden rounded-md border border-border bg-white">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-slate-50 px-4 py-3">
-                  <div className="flex items-center gap-2">
-                    <Table2 className="size-4 text-primary" />
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-                      Canonical Preview di Staging ({staging.rows.length} baris)
-                    </h3>
-                  </div>
-                  <span className="text-[11px] text-muted-foreground">
-                    Menggunakan profil: <strong>{activeProfile.name}</strong>
-                  </span>
+              {/* Stage 3: Validation Summary Strip */}
+              <div className="grid gap-3 sm:grid-cols-4">
+                <div className="rounded-md border border-border bg-white p-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Total Baris
+                  </p>
+                  <p className="mt-1.5 font-mono text-2xl font-semibold text-foreground">
+                    {validation.totalRows}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Baris di area staging</p>
                 </div>
 
-                {staging.rows.length === 0 ? (
+                <div className="rounded-md border border-emerald-200 bg-white p-3.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+                    Valid
+                  </p>
+                  <p className="mt-1.5 font-mono text-2xl font-semibold text-emerald-700">
+                    {validation.validCount}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Siap diajukan tanpa catatan</p>
+                </div>
+
+                <div
+                  className={cn(
+                    "rounded-md border bg-white p-3.5",
+                    validation.warningCount > 0 ? "border-amber-300" : "border-border"
+                  )}
+                >
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
+                    Warning
+                  </p>
+                  <p className="mt-1.5 font-mono text-2xl font-semibold text-amber-700">
+                    {validation.warningCount}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {validation.overrunWarningCount} overrun · {validation.uomMismatchCount} UOM
+                    mismatch
+                  </p>
+                </div>
+
+                <div
+                  className={cn(
+                    "rounded-md border bg-white p-3.5",
+                    validation.invalidCount > 0 ? "border-red-300 bg-red-50/30" : "border-border"
+                  )}
+                >
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-red-700">
+                    Invalid
+                  </p>
+                  <p className="mt-1.5 font-mono text-2xl font-semibold text-red-700">
+                    {validation.invalidCount}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {validation.invalidCount > 0
+                      ? "Wajib diperbaiki di file Excel"
+                      : "Tidak ada baris invalid"}
+                  </p>
+                </div>
+              </div>
+
+              {/* Stage 3: Filter Bar + Bulk Overrun Classifier + Validation Table */}
+              <div className="overflow-hidden rounded-md border border-border bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-slate-50 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        {
+                          key: "all",
+                          label: `Semua Baris (${validation.totalRows})`,
+                          activeClass: "border-primary bg-primary text-primary-foreground",
+                        },
+                        {
+                          key: "invalid",
+                          label: `Invalid (${validation.invalidCount})`,
+                          activeClass: "border-red-600 bg-red-600 text-white",
+                        },
+                        {
+                          key: "warning",
+                          label: `Warning (${validation.warningCount})`,
+                          activeClass: "border-amber-600 bg-amber-600 text-white",
+                        },
+                        {
+                          key: "valid",
+                          label: `Valid (${validation.validCount})`,
+                          activeClass: "border-emerald-600 bg-emerald-600 text-white",
+                        },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setStatusFilter(tab.key)}
+                        className={cn(
+                          "rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors",
+                          statusFilter === tab.key
+                            ? tab.activeClass
+                            : "border-border bg-white text-slate-600 hover:bg-slate-100"
+                        )}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {canWrite && validation.unclassifiedOverrunCount > 0 && (
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <span className="text-[11px] font-medium text-amber-800">
+                        Isi cepat {validation.unclassifiedOverrunCount} overrun:
+                      </span>
+                      <select
+                        aria-label="Klasifikasi massal untuk semua baris overrun"
+                        defaultValue=""
+                        onChange={(e) => {
+                          const val = e.target.value as Exclude<
+                            ExcelOverrunClassification,
+                            "none"
+                          >;
+                          if (val) {
+                            handleBulkClassifyOverruns(val);
+                            e.target.value = "";
+                          }
+                        }}
+                        className="h-7 rounded border border-amber-300 bg-amber-50 px-2 text-xs font-medium text-amber-950 focus:border-amber-600 focus:outline-none"
+                      >
+                        <option value="">Pilih klasifikasi...</option>
+                        {excelOverrunClassificationValues
+                          .filter((v) => v !== "none")
+                          .map((v) => (
+                            <option key={v} value={v}>
+                              {EXCEL_OVERRUN_CLASSIFICATION_LABELS[v]}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                {validation.totalRows === 0 ? (
                   <p className="p-8 text-center text-sm text-muted-foreground">
                     Tidak ada baris data yang ditemukan mulai baris {activeProfile.dataStartRow} pada
                     worksheet &ldquo;{staging.sheetUsed}&rdquo;.
+                  </p>
+                ) : filteredValidatedRows.length === 0 ? (
+                  <p className="p-8 text-center text-sm text-muted-foreground">
+                    Tidak ada baris dengan status <strong>{statusFilter.toUpperCase()}</strong>.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
@@ -331,55 +647,276 @@ export function ExcelStagingPanel({
                       <thead>
                         <tr className="border-b border-border bg-slate-50/70 font-semibold uppercase text-slate-600">
                           <th className="px-3 py-2.5">Baris</th>
-                          <th className="px-3 py-2.5">Work Item Code</th>
-                          <th className="px-3 py-2.5">Equipment / Tag</th>
-                          <th className="px-3 py-2.5">Description</th>
-                          <th className="px-3 py-2.5 text-right">Contract Qty</th>
-                          <th className="px-3 py-2.5 text-right">Qty Done</th>
+                          <th className="px-3 py-2.5">Status</th>
+                          <th className="px-3 py-2.5">Work Item &amp; Deskripsi</th>
+                          <th className="px-3 py-2.5 text-right">Qty Done / Kontrak</th>
                           <th className="px-3 py-2.5">UOM</th>
                           <th className="px-3 py-2.5">Date</th>
-                          <th className="px-3 py-2.5">Remarks</th>
+                          <th className="px-3 py-2.5">Detail Validasi &amp; Klasifikasi Overrun</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {staging.rows.map((row) => (
-                          <tr key={row.rowNumber} className="hover:bg-slate-50/80">
-                            <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-500">
-                              #{row.rowNumber}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-foreground">
-                              {row.workItemCode || <span className="text-slate-400">—</span>}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-700">
-                              {row.equipmentOrTag || "—"}
-                            </td>
-                            <td className="max-w-[220px] truncate px-3 py-2.5 text-slate-700">
-                              {row.description || "—"}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-slate-700">
-                              {row.contractQty !== null
-                                ? row.contractQty.toLocaleString("id-ID")
-                                : "—"}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono font-semibold text-blue-700">
-                              {row.qtyDone !== null ? row.qtyDone.toLocaleString("id-ID") : "—"}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-700">
-                              {row.uom || "—"}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-700">
-                              {row.date || "—"}
-                            </td>
-                            <td className="max-w-[180px] truncate px-3 py-2.5 text-slate-600">
-                              {row.remarks || "—"}
-                            </td>
-                          </tr>
-                        ))}
+                        {filteredValidatedRows.map((row) => {
+                          const contractUom = row.matchedWorkItem?.uom;
+                          const hasUomMismatch = row.warnings.some(
+                            (w) => w.code === "uom_mismatch"
+                          );
+
+                          return (
+                            <tr
+                              key={row.rowNumber}
+                              className={cn(
+                                "align-top transition-colors",
+                                row.status === "invalid"
+                                  ? "bg-red-50/45 hover:bg-red-50/70"
+                                  : row.status === "warning"
+                                  ? "bg-amber-50/40 hover:bg-amber-50/70"
+                                  : "hover:bg-slate-50/80"
+                              )}
+                            >
+                              <td className="whitespace-nowrap px-3 py-3 font-mono text-slate-500">
+                                #{row.rowNumber}
+                              </td>
+
+                              <td className="whitespace-nowrap px-3 py-3">
+                                {row.status === "invalid" ? (
+                                  <span className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-100 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-red-800">
+                                    <XCircle className="size-3" />
+                                    Invalid
+                                  </span>
+                                ) : row.status === "warning" ? (
+                                  <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-amber-900">
+                                    <AlertTriangle className="size-3" />
+                                    Warning
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-800">
+                                    <CheckCircle2 className="size-3" />
+                                    Valid
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="max-w-[230px] px-3 py-3">
+                                <p className="font-mono font-semibold text-foreground">
+                                  {row.normalizedWorkItemCode || (
+                                    <span className="italic text-red-600">(Kosong)</span>
+                                  )}
+                                </p>
+                                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                  {row.matchedWorkItem?.description ||
+                                    row.description ||
+                                    row.equipmentOrTag ||
+                                    "—"}
+                                </p>
+                              </td>
+
+                              <td className="whitespace-nowrap px-3 py-3 text-right font-mono">
+                                <p
+                                  className={cn(
+                                    "font-semibold",
+                                    row.qtyDone === null || row.qtyDone <= 0
+                                      ? "text-red-700"
+                                      : row.overrunQty > 0
+                                      ? "text-amber-800"
+                                      : "text-blue-700"
+                                  )}
+                                >
+                                  {row.qtyDone !== null
+                                    ? row.qtyDone.toLocaleString("id-ID")
+                                    : row.rawQtyDone || "—"}
+                                </p>
+                                {row.matchedWorkItem && (
+                                  <p className="mt-0.5 text-[10px] text-muted-foreground">
+                                    Kumulatif:{" "}
+                                    {row.projectedCumulativeQty !== null
+                                      ? row.projectedCumulativeQty.toLocaleString("id-ID")
+                                      : "—"}{" "}
+                                    / {row.matchedWorkItem.contractQty.toLocaleString("id-ID")}
+                                  </p>
+                                )}
+                              </td>
+
+                              <td className="whitespace-nowrap px-3 py-3 font-mono">
+                                <span
+                                  className={cn(
+                                    hasUomMismatch
+                                      ? "font-semibold text-amber-800"
+                                      : "text-slate-700"
+                                  )}
+                                >
+                                  {row.uom || contractUom || "—"}
+                                </span>
+                                {hasUomMismatch && contractUom && (
+                                  <p className="mt-0.5 text-[10px] text-amber-700">
+                                    Kontrak: {contractUom}
+                                  </p>
+                                )}
+                              </td>
+
+                              <td className="whitespace-nowrap px-3 py-3 font-mono text-slate-700">
+                                {row.date || <span className="italic text-red-600">(Kosong)</span>}
+                              </td>
+
+                              <td className="min-w-[260px] px-3 py-3">
+                                {row.errors.length === 0 && row.warnings.length === 0 ? (
+                                  <span className="text-[11px] text-emerald-700">
+                                    Sesuai WBS &amp; batas Contract Qty
+                                  </span>
+                                ) : (
+                                  <div className="space-y-1.5">
+                                    {row.errors.map((err, idx) => (
+                                      <p
+                                        key={`${err.code}-${idx}`}
+                                        className="flex items-start gap-1.5 text-[11px] font-medium text-red-700"
+                                      >
+                                        <XCircle className="mt-0.5 size-3 shrink-0" />
+                                        <span>{err.message}</span>
+                                      </p>
+                                    ))}
+
+                                    {row.warnings.map((warn, idx) => (
+                                      <p
+                                        key={`${warn.code}-${idx}`}
+                                        className="flex items-start gap-1.5 text-[11px] font-medium text-amber-800"
+                                      >
+                                        <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+                                        <span>{warn.message}</span>
+                                      </p>
+                                    ))}
+
+                                    {row.status === "warning" &&
+                                      row.requiresOverrunClassification && (
+                                        <div className="pt-1">
+                                          <label
+                                            htmlFor={`ovr-cls-${row.rowNumber}`}
+                                            className="mb-1 block text-[10px] font-semibold uppercase text-slate-700"
+                                          >
+                                            Klasifikasi Overrun Wajib *
+                                          </label>
+                                          <select
+                                            id={`ovr-cls-${row.rowNumber}`}
+                                            disabled={!canWrite}
+                                            value={row.overrunClassification}
+                                            onChange={(e) =>
+                                              handleClassifyRow(
+                                                row.rowNumber,
+                                                e.target.value as ExcelOverrunClassification
+                                              )
+                                            }
+                                            className={cn(
+                                              "h-8 w-full max-w-[240px] rounded border px-2 text-xs font-medium focus:outline-none",
+                                              row.isOverrunClassified
+                                                ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                                                : "border-amber-400 bg-white text-amber-950"
+                                            )}
+                                          >
+                                            {excelOverrunClassificationValues.map((val) => (
+                                              <option key={val} value={val}>
+                                                {EXCEL_OVERRUN_CLASSIFICATION_LABELS[val]}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                      )}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 )}
               </div>
+
+              {/* Stage 4: Preview & Commit Gate Panel */}
+              <section
+                className={cn(
+                  "rounded-md border p-4",
+                  validation.canCommit
+                    ? "border-emerald-300 bg-emerald-50/50"
+                    : "border-red-200 bg-red-50/50"
+                )}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      {validation.canCommit ? (
+                        <CheckCircle2 className="size-4 text-emerald-700" />
+                      ) : (
+                        <Lock className="size-4 text-red-700" />
+                      )}
+                      <h3
+                        className={cn(
+                          "text-sm font-semibold",
+                          validation.canCommit ? "text-emerald-950" : "text-red-950"
+                        )}
+                      >
+                        {validation.canCommit
+                          ? `Tahap 4 — Validasi Lulus: Batch Siap Commit (${validation.totalRows} Baris)`
+                          : "Tahap 4 — Commit Ditahan (Syarat Validasi Belum Terpenuhi)"}
+                      </h3>
+                    </div>
+
+                    {!validation.canCommit ? (
+                      <ul className="list-disc space-y-1 pl-5 text-xs text-red-900">
+                        {validation.commitHoldReasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-emerald-900/90">
+                        Seluruh baris bebas dari error Invalid ({validation.validCount} Valid,{" "}
+                        {validation.warningCount} Warning terklasifikasi). Saat di-commit pada Tahap
+                        5, entri akan disimpan atomik berstatus{" "}
+                        <code className="font-mono font-semibold">submitted</code> (menunggu
+                        approval, belum mengubah Approved Actual).
+                      </p>
+                    )}
+
+                    {previewConfirmed && validation.canCommit && (
+                      <p className="rounded border border-emerald-300 bg-white px-3 py-1.5 text-xs font-medium text-emerald-800">
+                        Preview Tahap 4 terkonfirmasi siap commit (Checksum SHA-256:{" "}
+                        <code className="font-mono">
+                          {staging.checksumSha256.slice(0, 16)}…
+                        </code>
+                        ). Tabel produksi tetap utuh hingga eksekusi Tahap 5 (SCRUM-74).
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!canWrite || !validation.canCommit}
+                      onClick={() => {
+                        setPreviewConfirmed(true);
+                        onFeedback({
+                          type: "success",
+                          text: `Preview Tahap 4 terkonfirmasi: ${validation.totalRows} baris lulus validasi dan siap untuk Commit Atomik (Tahap 5).`,
+                        });
+                      }}
+                    >
+                      {validation.canCommit ? (
+                        <>
+                          <CheckCircle2 className="size-4" />
+                          {previewConfirmed
+                            ? "Preview Terkonfirmasi"
+                            : `Konfirmasi Preview (${validation.totalRows} Baris)`}
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="size-4" />
+                          Commit Batch Ditahan
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </section>
             </>
           )}
         </section>
