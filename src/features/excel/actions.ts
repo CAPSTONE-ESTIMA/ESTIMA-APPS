@@ -3,14 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import {
+  commitExcelImportBatch,
   createExcelProfile,
   createProjectShellPresetProfile,
   deleteExcelProfile,
   updateExcelProfile,
 } from "@/server/services/excel.service";
-import type { ExcelImportProfileInput } from "./schema";
+import type { ExcelCommitBatchInput, ExcelImportProfileInput } from "./schema";
 
 export type ExcelActionResult = { ok: true } | { ok: false; error: string };
+export type ExcelCommitActionResult =
+  | { ok: true; batchId: string; insertedCount: number }
+  | { ok: false; error: string };
 
 function formatExcelError(err: unknown): string {
   if (err instanceof ZodError) {
@@ -77,6 +81,28 @@ export async function deleteExcelProfileAction(
     await deleteExcelProfile(projectId, profileId);
     revalidatePath("/excel-integration");
     return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatExcelError(err) };
+  }
+}
+
+export async function commitExcelImportBatchAction(
+  projectId: string,
+  input: ExcelCommitBatchInput
+): Promise<ExcelCommitActionResult> {
+  try {
+    const result = await commitExcelImportBatch(projectId, input);
+    revalidatePath("/excel-integration");
+    revalidatePath("/planning");
+    revalidatePath("/wbs");
+    revalidatePath("/dashboard");
+    revalidatePath("/reports");
+    revalidatePath("/administration");
+    return {
+      ok: true,
+      batchId: result.batch.id,
+      insertedCount: result.insertedCount,
+    };
   } catch (err) {
     return { ok: false, error: formatExcelError(err) };
   }

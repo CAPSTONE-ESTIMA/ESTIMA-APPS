@@ -1,12 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as XLSX from "xlsx";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+// Node tidak mengenal alias "@/" dari tsconfig, sedangkan schema.ts mengimpor nilai lewat alias itu.
+registerHooks({
+  resolve: (specifier, context, next) =>
+    next(
+      specifier.startsWith("@/") ? pathToFileURL(path.join(repoRoot, "src", `${specifier.slice(2)}.ts`)).href : specifier,
+      context
+    ),
+});
 const load = (...file) => import(pathToFileURL(path.join(repoRoot, "src", ...file)).href);
-const { buildSampleWorkbookForProfile, describeColumns, findMatchingSheets, inspectSpreadsheetFile, parsePeriodEnd, stageSpreadsheetFile } =
+const { buildSampleWorkbookForProfile, describeColumns, findMatchingSheets, inspectSpreadsheetFile, parsePeriodEnd, stageSpreadsheetFile, toSheetCode } =
   await load("lib", "excel-staging.ts");
 const { PROJECT_SHELL_REFERENCE_PROFILE: SHELL, STANDARD_TEMPLATE_PROFILE: STANDARD, excelImportProfileInputSchema, isShellProject, normalizeColumnMapping, normalizeExcelLayout } =
   await load("features", "excel", "schema.ts");
@@ -92,6 +101,15 @@ test("sample workbooks can be staged again with the same profile", async () => {
       [120, 45, "m2", "2026-04-12"],
       [80, 30, "m2", "2026-04-12"],
     ], profile.name);
+  }
+});
+
+test("sample rows use the code format each profile reads back as the WBS code", async () => {
+  const cases = [[STANDARD, "WI-SCF-101"], [SHELL, "INS-007"]];
+  for (const [profile, itemCode] of cases) {
+    const row = { workItemCode: toSheetCode(itemCode, profile), equipmentOrTag: "", description: "Uji", contractQty: 10, qtyDone: 2, uom: "m2", date: "2026-04-12", remarks: "" };
+    const result = await stageSpreadsheetFile(toFile(buildSampleWorkbookForProfile(profile, "2026-04-12", [row])), profile);
+    assert.deepEqual(result.rows.map((r) => [r.workItemCode, r.qtyDone, r.rawQtyDone]), [[itemCode, 2, "2"]], profile.name);
   }
 });
 

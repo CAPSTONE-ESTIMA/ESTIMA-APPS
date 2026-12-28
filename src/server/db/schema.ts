@@ -863,3 +863,37 @@ export const excelImportProfiles = pgTable(
     uniqueIndex("excel_profiles_project_name_uq").on(t.projectId, t.name, t.version),
   ]
 );
+
+/**
+ * Excel Import Batches (UC-15 / SCRUM-74):
+ * Atomic commit record for 5-stage spreadsheet import; linked progress entries
+ * are stored in `progress_entries` (`source_batch_id`) with status `submitted`.
+ */
+export const excelImportBatches = pgTable(
+  "excel_import_batches",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    profileId: text("profile_id").references(() => excelImportProfiles.id, {
+      onDelete: "set null",
+    }),
+    profileName: text("profile_name").notNull(),
+    periodLabel: text("period_label").notNull(),
+    fileName: text("file_name").notNull(),
+    checksumSha256: text("checksum_sha256").notNull(),
+    totalRows: integer("total_rows").notNull().default(0),
+    validRows: integer("valid_rows").notNull().default(0),
+    warningRows: integer("warning_rows").notNull().default(0),
+    rejectedRows: integer("rejected_rows").notNull().default(0),
+    status: text("status", { enum: ["committed", "cancelled"] })
+      .notNull()
+      .default("committed"),
+    uploadedBy: text("uploaded_by").references(() => user.id, { onDelete: "set null" }),
+    committedAt: timestamp("committed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("excel_batches_project_time_idx").on(t.projectId, t.committedAt)]
+);

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { RUN, as, bb, dialog, expectFeedback, fill, isoDate, projectId, row, submitDialog, switchProject } from "./helpers";
 
 // ---------- UC-13 Manpower ----------
@@ -104,12 +104,7 @@ bb("BB-14-05", "Akses role", "Supervisor membuka mutasi gudang", "Tidak ada tomb
   });
 });
 
-// ---------- UC-15 Import Excel ----------
-test.describe("UC-15", () => {
-  test.skip(true, "Import Excel 5 tahap (SCRUM-71 sampai SCRUM-74) belum ada di branch ini.");
-  bb("BB-15-01", "Valid", "Import workbook 5 tahap sampai commit", "Progress masuk berstatus Diajukan", async () => {});
-  bb("BB-15-02", "Invalid", "Import berisi Work Item yang tidak dikenal", "Baris ditandai Invalid dan commit ditahan", async () => {});
-});
+// UC-15 Import Excel ada di uc-15-import.spec.ts.
 
 // ---------- UC-16 Export Excel ----------
 bb("BB-16-01", "Valid", "Mengunduh keempat template laporan progress", "Setiap file .xlsx terunduh dan tercatat di riwayat export", async ({ browser }) => {

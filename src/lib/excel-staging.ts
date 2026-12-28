@@ -3,6 +3,7 @@ import type {
   ExcelColumnMapping,
   ExcelStagedCanonicalRow,
   ExcelStagingResult,
+  ExcelWorkItemBaseline,
   ParsedExcelImportProfileInput,
 } from "@/features/excel/schema";
 
@@ -315,6 +316,7 @@ export async function stageSpreadsheetFile(
       description,
       contractQty: parseOptionalNumber(readers.contractQty(r)),
       qtyDone,
+      rawQtyDone: cleanText(rawQty),
       uom: cleanText(readers.uom(r)),
       date: normalizeDateValue(readers.date(r), profile.dateFormat),
       remarks: cleanText(readers.remarks(r)),
@@ -337,11 +339,24 @@ export async function stageSpreadsheetFile(
   };
 }
 
+type SampleRow = Record<keyof ExcelColumnMapping, string | number>;
+
+/** Kebalikan dari `buildItemCode`: INS-007 -> 7 untuk profil bernomor urut. */
+export function toSheetCode(itemCode: string, profile: ParsedExcelImportProfileInput): string | number {
+  const { itemRows, codePrefix } = profile.layout;
+  const code = itemCode.startsWith(codePrefix) ? itemCode.slice(codePrefix.length) : itemCode;
+  return itemRows === "numeric_code" && /^\d+$/.test(code) ? Number(code) : code;
+}
+
 /** Workbook contoh dengan tata letak yang sama dengan profil, sehingga bisa langsung di-stage ulang. */
-export function buildSampleWorkbookForProfile(profile: ParsedExcelImportProfileInput, today: string): XLSX.WorkBook {
+export function buildSampleWorkbookForProfile(
+  profile: ParsedExcelImportProfileInput,
+  today: string,
+  customRows?: readonly SampleRow[]
+): XLSX.WorkBook {
   const { columnMapping, layout, headerRow, dataStartRow } = profile;
   const numericCode = layout.itemRows === "numeric_code";
-  const samples: Record<keyof ExcelColumnMapping, string | number>[] = [
+  const samples: readonly SampleRow[] = customRows ?? [
     { workItemCode: numericCode ? 1 : "WI-SCF-001", equipmentOrTag: "V-101", description: "Erection tubular scaffold tower V-101", contractQty: 120, qtyDone: 45, uom: "m2", date: today, remarks: "Progress minggu 1" },
     { workItemCode: numericCode ? 2 : "WI-INS-001", equipmentOrTag: "LINE-4IN-02", description: "Rockwool 50mm + Aluminium Cladding", contractQty: 80, qtyDone: 30, uom: "m2", date: today, remarks: "Area Process Unit 100" },
   ];
@@ -376,7 +391,80 @@ export function buildSampleWorkbookForProfile(profile: ParsedExcelImportProfileI
   return wb;
 }
 
-export function downloadSampleWorkbookForProfile(profile: ParsedExcelImportProfileInput) {
-  const wb = buildSampleWorkbookForProfile(profile, new Date().toISOString().slice(0, 10));
-  XLSX.writeFile(wb, `sample-${wb.SheetNames[0]}.xlsx`);
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** Generates a clean sample `.xlsx` workbook matching the selected Import Profile for testing. */
+export function downloadSampleWorkbookForProfile(
+  profile: ParsedExcelImportProfileInput,
+  workItems: readonly ExcelWorkItemBaseline[] = []
+) {
+  const today = todayIso();
+  const rows: SampleRow[] = workItems
+    .filter((w) => w.status !== "on_hold")
+    .slice(0, 3)
+    .map((w, idx) => {
+      const remaining = Math.max(1, w.contractQty - (w.existingApprovedQty + w.existingPendingQty));
+      return {
+        workItemCode: toSheetCode(w.itemCode, profile),
+        equipmentOrTag: `TAG-${idx + 1}`,
+        description: w.description,
+        contractQty: w.contractQty,
+        qtyDone: Number(Math.max(1, Math.min(remaining, Math.round(w.contractQty * 0.25))).toFixed(2)),
+        uom: w.uom,
+        date: today,
+        remarks: `Progress valid baris ${idx + 1}`,
+      };
+    });
+  const wb = buildSampleWorkbookForProfile(profile, today, rows.length > 0 ? rows : undefined);
+  XLSX.writeFile(wb, `sample-valid-${wb.SheetNames[0]}.xlsx`);
+}
+
+/**
+ * Generates a validation test `.xlsx` workbook containing Valid, Warning (Overrun & UOM mismatch),
+ * and Invalid (Unknown Work Item, Qty <= 0, Duplicate, Empty mandatory field) rows for SCRUM-73 QA.
+ */
+export function downloadValidationTestWorkbookForProfile(
+  profile: ParsedExcelImportProfileInput,
+  workItems: readonly ExcelWorkItemBaseline[] = []
+) {
+  const today = todayIso();
+  const [first, second] = workItems;
+  const codeA = toSheetCode(first?.itemCode ?? "WI-SCF-001", profile);
+  const uomA = first?.uom ?? "m2";
+  const contractA = first?.contractQty ?? 100;
+  const codeB = toSheetCode(second?.itemCode ?? "WI-INS-001", profile);
+  const uomB = second?.uom ?? "m";
+  const contractB = second?.contractQty ?? 80;
+  // Profil bernomor urut hanya membaca baris berkode angka.
+  const unknown = (code: string, numeric: number) => (profile.layout.itemRows === "numeric_code" ? numeric : code);
+
+  const row = (
+    workItemCode: string | number,
+    equipmentOrTag: string,
+    description: string,
+    contractQty: number,
+    qtyDone: string | number,
+    uom: string,
+    date: string,
+    remarks: string
+  ): SampleRow => ({ workItemCode, equipmentOrTag, description, contractQty, qtyDone, uom, date, remarks });
+
+  const rows: SampleRow[] = [
+    // 1. Overrun Warning row on codeA
+    row(codeA, "EQ-01", first?.description ?? "Item Overrun Test", contractA, contractA + 25, uomA, today, "Contoh Warning: Overrun > Contract Qty"),
+    // 2. UOM Mismatch Warning row on codeB (if distinct from codeA)
+    ...(codeB !== codeA
+      ? [row(codeB, "EQ-02", second?.description ?? "Item UOM Mismatch", contractB, Math.max(1, Math.round(contractB * 0.2)), uomB.toLowerCase() === "m3" ? "lot" : "m3", today, "Contoh Warning: Mismatch UOM")]
+      : []),
+    // 3. Invalid: Unknown Work Item
+    row(unknown("WI-TIDAK-ADA-999", 99999), "EQ-99", "Item tidak terdaftar di WBS", 50, 10, "m2", today, "Contoh Invalid: Work Item tidak ditemukan"),
+    // 4. Invalid: Qty <= 0
+    row(unknown("WI-QTY-NOL", 99998), "EQ-03", "Qty nol atau negatif", 50, 0, "m2", today, "Contoh Invalid: Qty <= 0"),
+    // 5. Invalid: Duplicate of codeA
+    row(codeA, "EQ-01", "Baris duplikat Work Item pertama", contractA, 5, uomA, today, "Contoh Invalid: Duplikat baris"),
+    // 6. Invalid: Empty required field (Qty Done kosong)
+    row(unknown("WI-KOSONG", 99997), "EQ-04", "Field wajib kosong", 40, "", "m2", "", "Contoh Invalid: Field wajib kosong"),
+  ];
+  const wb = buildSampleWorkbookForProfile(profile, today, rows);
+  XLSX.writeFile(wb, `sample-uji-validasi-${wb.SheetNames[0]}.xlsx`);
 }

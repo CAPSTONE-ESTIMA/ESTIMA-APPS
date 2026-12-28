@@ -32,9 +32,11 @@ import {
   STANDARD_TEMPLATE_PROFILE,
   isShellProject,
   type ExcelColumnMapping,
+  type ExcelImportBatchItem,
   type ExcelImportProfileItem,
   type ExcelLayout,
   type ParsedExcelImportProfileInput,
+  type ExcelWorkItemBaseline,
 } from "./schema";
 import {
   createExcelProfileAction,
@@ -49,6 +51,8 @@ interface ExcelProfilesViewProps {
   activeProject: ProjectSummary | null;
   projectConfig: ProjectConfiguration | null;
   profiles: ExcelImportProfileItem[];
+  batches: ExcelImportBatchItem[];
+  workItems: ExcelWorkItemBaseline[];
 }
 
 const MAPPING_FIELD_META: {
@@ -71,6 +75,8 @@ export function ExcelProfilesView({
   activeProject,
   projectConfig,
   profiles,
+  batches,
+  workItems,
 }: ExcelProfilesViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -322,7 +328,7 @@ export function ExcelProfilesView({
           )}
         >
           <FileSpreadsheet className="size-3.5" />
-          Import Staging (Tahap 1–2)
+          Import 5 Tahap ({batches.length} Batch)
         </button>
         <button
           type="button"
@@ -406,6 +412,9 @@ export function ExcelProfilesView({
         <ExcelStagingPanel
           activeProject={activeProject}
           profiles={profiles}
+          batches={batches}
+          workItems={workItems}
+          overrunPolicy={projectConfig?.calculationRule.overrunPolicy ?? "warn_and_classify"}
           canWrite={canWrite}
           onFeedback={setFeedback}
         />
