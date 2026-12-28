@@ -2,11 +2,11 @@
 
 Berkas ini dibuat oleh `scripts/blackbox-report.mjs`. Jangan diubah manual.
 
-Waktu eksekusi: 23 Desember 2026 pukul 16.31 WIB
+Waktu eksekusi: 28 Desember 2026 pukul 15.31 WIB
 
 | Skenario | Lulus | Gagal | Tertunda |
 | ---: | ---: | ---: | ---: |
-| 71 | 69 | 0 | 2 |
+| 71 | 71 | 0 | 0 |
 
 ## UC-01 Autentikasi pengguna
 
@@ -141,8 +141,8 @@ Waktu eksekusi: 23 Desember 2026 pukul 16.31 WIB
 
 | ID | Jenis | Skenario | Hasil yang diharapkan | Hasil aktual | Status |
 | --- | --- | --- | --- | --- | --- |
-| BB-15-01 | Valid | Import workbook 5 tahap sampai commit | Progress masuk berstatus Diajukan | Belum dapat diuji | Tertunda |
-| BB-15-02 | Invalid | Import berisi Work Item yang tidak dikenal | Baris ditandai Invalid dan commit ditahan | Belum dapat diuji | Tertunda |
+| BB-15-01 | Valid | Import workbook 5 tahap sampai commit | Progress masuk berstatus Diajukan | Sesuai harapan | Lulus |
+| BB-15-02 | Invalid | Import berisi Work Item yang tidak dikenal | Baris ditandai Invalid dan commit ditahan | Sesuai harapan | Lulus |
 
 ## UC-16 Export Excel
 

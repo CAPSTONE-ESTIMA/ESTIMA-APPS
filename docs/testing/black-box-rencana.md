@@ -33,5 +33,5 @@ SCRUM-87 ditemukan saat pemeriksaan akses awal. Tiga temuan lain berasal dari pu
 
 ## Keterbatasan
 
-- UC-15 (Import Excel 5 tahap) belum diuji karena fiturnya (SCRUM-71 sampai SCRUM-74) belum tergabung. Skenario BB-15-01 dan BB-15-02 ditandai tertunda dan harus dilengkapi setelah penggabungan.
-- Pengujian dijalankan pada Google Chrome versi desktop. Peramban lain belum diuji.
+- UC-15 (Import Excel 5 tahap) diuji dengan satu skenario valid dan satu skenario invalid. Batas overrun dan hak akses pada import belum diuji.
+- Pengujian dijalankan pada Chromium versi desktop. Peramban lain belum diuji.
