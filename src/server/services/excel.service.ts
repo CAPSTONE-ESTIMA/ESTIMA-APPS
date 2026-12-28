@@ -1,15 +1,20 @@
 import "server-only";
 import { requireProjectAccess } from "@/server/auth/authorization";
 import {
+  commitExcelImportBatchRecord,
   createExcelProfileRecord,
   deleteExcelProfileRecord,
+  listExcelBatchesByProject,
   listExcelProfilesByProject,
   updateExcelProfileRecord,
 } from "@/server/repositories/excel.repository";
 import {
   PROJECT_SHELL_REFERENCE_PROFILE,
+  excelCommitBatchInputSchema,
   excelImportProfileInputSchema,
   normalizeColumnMapping,
+  type ExcelCommitBatchInput,
+  type ExcelImportBatchItem,
   type ExcelImportProfileInput,
   type ExcelImportProfileItem,
 } from "@/features/excel/schema";
@@ -33,6 +38,29 @@ export async function listProjectExcelProfiles(
     columnMapping: normalizeColumnMapping(row.columnMapping),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+  }));
+}
+
+export async function listProjectExcelBatches(
+  projectId: string
+): Promise<ExcelImportBatchItem[]> {
+  await requireProjectAccess(projectId);
+  const rows = await listExcelBatchesByProject(projectId);
+  return rows.map((row) => ({
+    id: row.id,
+    projectId: row.projectId,
+    profileId: row.profileId,
+    profileName: row.profileName,
+    periodLabel: row.periodLabel,
+    fileName: row.fileName,
+    checksumSha256: row.checksumSha256,
+    totalRows: row.totalRows,
+    validRows: row.validRows,
+    warningRows: row.warningRows,
+    rejectedRows: row.rejectedRows,
+    status: row.status,
+    uploadedByName: row.uploadedByName ?? null,
+    committedAt: row.committedAt.toISOString(),
   }));
 }
 
@@ -60,4 +88,10 @@ export async function updateExcelProfile(
 export async function deleteExcelProfile(projectId: string, profileId: string) {
   const { session } = await requireProjectAccess(projectId, [...EXCEL_WRITE_ROLES]);
   return deleteExcelProfileRecord(projectId, profileId, session.user.id);
+}
+
+export async function commitExcelImportBatch(projectId: string, rawInput: ExcelCommitBatchInput) {
+  const { session } = await requireProjectAccess(projectId, [...EXCEL_WRITE_ROLES]);
+  const parsed = excelCommitBatchInputSchema.parse(rawInput);
+  return commitExcelImportBatchRecord(projectId, session.user.id, parsed);
 }

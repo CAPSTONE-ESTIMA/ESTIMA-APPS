@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  excelOverrunClassificationValues,
+  type ExcelOverrunClassification,
+} from "@/lib/excel-validation";
 
 export const excelColumnMappingSchema = z.object({
   workItemCode: z.string().trim().min(1, "Kolom Work Item / TAG NO wajib dipetakan."),
@@ -93,10 +97,95 @@ export interface ExcelStagedCanonicalRow {
   description: string;
   contractQty: number | null;
   qtyDone: number | null;
+  rawQtyDone: string;
   uom: string;
   date: string;
   remarks: string;
   rawRow: Record<string, string>;
+}
+
+/** Work Item reference with current approved/pending cumulative quantities for Stage 3 validation (SCRUM-73). */
+export interface ExcelWorkItemBaseline {
+  id: string;
+  itemCode: string;
+  description: string;
+  uom: string;
+  contractQty: number;
+  status: "active" | "completed" | "on_hold";
+  existingApprovedQty: number;
+  existingPendingQty: number;
+}
+
+/**
+ * Stage 5 Atomic Batch Commit Payload & History Record (SCRUM-74).
+ */
+export const excelCommitRowSchema = z.object({
+  rowNumber: z.number().int().min(1),
+  workItemCode: z.string(),
+  equipmentOrTag: z.string().default(""),
+  description: z.string().default(""),
+  contractQty: z.number().nullable().default(null),
+  qtyDone: z.number().nullable(),
+  rawQtyDone: z.string().optional(),
+  uom: z.string().default(""),
+  date: z.string(),
+  remarks: z.string().default(""),
+  overrunClassification: z
+    .enum(excelOverrunClassificationValues)
+    .default("none") as z.ZodType<ExcelOverrunClassification>,
+});
+
+export const excelCommitBatchInputSchema = z.object({
+  profileId: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => (v && v.length > 0 && v !== "preset-shell" ? v : null)),
+  profileName: z.string().trim().min(2, "Nama profil wajib diisi.").max(160),
+  periodLabel: z
+    .string()
+    .trim()
+    .min(2, "Label periode minimal 2 karakter (mis. W52-2026).")
+    .max(40, "Label periode maksimal 40 karakter."),
+  fileName: z.string().trim().min(1, "Nama file wajib diisi.").max(255),
+  checksumSha256: z
+    .string()
+    .trim()
+    .regex(/^[a-f0-9]{64}$/i, "Checksum SHA-256 file tidak valid."),
+  evidenceUrl: z
+    .string()
+    .trim()
+    .max(500, "Tautan evidence maksimal 500 karakter.")
+    .nullish()
+    .transform((v) => (v && v.length > 0 ? v : null))
+    .refine(
+      (v) => v === null || /^https?:\/\/\S+$/i.test(v),
+      "Tautan evidence harus berupa URL http(s) yang valid."
+    ),
+  rows: z
+    .array(excelCommitRowSchema)
+    .min(1, "Minimal 1 baris harus di-stage sebelum commit.")
+    .max(5000, "Maksimal 5.000 baris dalam satu batch import."),
+});
+
+export type ExcelCommitBatchInput = z.input<typeof excelCommitBatchInputSchema>;
+export type ParsedExcelCommitBatchInput = z.output<typeof excelCommitBatchInputSchema>;
+
+export interface ExcelImportBatchItem {
+  id: string;
+  projectId: string;
+  profileId: string | null;
+  profileName: string;
+  periodLabel: string;
+  fileName: string;
+  checksumSha256: string;
+  totalRows: number;
+  validRows: number;
+  warningRows: number;
+  rejectedRows: number;
+  status: "committed" | "cancelled";
+  uploadedByName: string | null;
+  committedAt: string;
 }
 
 export interface ExcelStagingResult {

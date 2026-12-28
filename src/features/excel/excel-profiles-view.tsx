@@ -28,7 +28,9 @@ import {
   EXCEL_DATE_FORMAT_OPTIONS,
   PROJECT_SHELL_REFERENCE_PROFILE,
   type ExcelColumnMapping,
+  type ExcelImportBatchItem,
   type ExcelImportProfileItem,
+  type ExcelWorkItemBaseline,
 } from "./schema";
 import {
   createExcelProfileAction,
@@ -42,6 +44,8 @@ interface ExcelProfilesViewProps {
   activeProject: ProjectSummary | null;
   projectConfig: ProjectConfiguration | null;
   profiles: ExcelImportProfileItem[];
+  batches: ExcelImportBatchItem[];
+  workItems: ExcelWorkItemBaseline[];
 }
 
 const MAPPING_FIELD_META: {
@@ -64,6 +68,8 @@ export function ExcelProfilesView({
   activeProject,
   projectConfig,
   profiles,
+  batches,
+  workItems,
 }: ExcelProfilesViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -322,7 +328,7 @@ export function ExcelProfilesView({
           )}
         >
           <FileSpreadsheet className="size-3.5" />
-          Import Staging (Tahap 1–2)
+          Import 5 Tahap ({batches.length} Batch)
         </button>
         <button
           type="button"
@@ -338,11 +344,11 @@ export function ExcelProfilesView({
           Profiles Mapping ({profiles.length})
         </button>
         <span
-          title="Akan diaktifkan pada SCRUM-73 / berikutnya"
+          title="Akan diaktifkan pada sprint Export Workbook berikutnya"
           className="inline-flex cursor-not-allowed items-center gap-2 rounded-md border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-400"
         >
           <Layers className="size-3.5" />
-          Export Workbook (SCRUM-73)
+          Export Workbook (Tahap Lanjutan)
         </span>
       </div>
 
@@ -406,6 +412,9 @@ export function ExcelProfilesView({
         <ExcelStagingPanel
           activeProject={activeProject}
           profiles={profiles}
+          batches={batches}
+          workItems={workItems}
+          overrunPolicy={projectConfig?.calculationRule.overrunPolicy ?? "warn_and_classify"}
           canWrite={canWrite}
           onFeedback={setFeedback}
         />
